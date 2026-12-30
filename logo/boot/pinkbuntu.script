@@ -1,0 +1,29 @@
+# The heart beats twice, then rests. Few pictures and few updates a second, so
+# that it costs an old CPU next to nothing.
+Window.SetBackgroundTopColor(0.110, 0.051, 0.078);
+Window.SetBackgroundBottomColor(0.110, 0.051, 0.078);
+Plymouth.SetRefreshRate(12);
+
+for (i = 0; i < 8; i++)
+	heart[i] = Image("heart-" + i + ".png");
+ring_image = Image("ring.png");
+x = Window.GetX() + Window.GetWidth() / 2 - ring_image.GetWidth() / 2;
+y = Window.GetY() + Window.GetHeight() / 2 - ring_image.GetHeight() / 2 - 30;
+name_image = Image("name.png");
+name = Sprite(name_image);
+name.SetPosition(Window.GetX() + Window.GetWidth() / 2 - name_image.GetWidth() / 2,
+	y + ring_image.GetHeight() + 14, 1);
+ring = Sprite(ring_image);
+ring.SetPosition(x, y, 1);
+beat = Sprite(heart[0]);
+beat.SetPosition(x, y, 2);
+
+size = [0, 3, 6, 7, 5, 2, 1, 3, 6, 7, 6, 5, 4, 3, 2, 1, 0, 0, 0, 0];
+step = 0;
+fun refresh_callback() {
+	global.step++;
+	if (global.step >= 20)
+		global.step = 0;
+	beat.SetImage(heart[size[global.step]]);
+}
+Plymouth.SetRefreshFunction(refresh_callback);

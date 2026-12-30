@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=Graphics Benchmark
+Exec=pinkbuntu-3dtest
+Terminal=true
+Categories=System;

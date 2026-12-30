@@ -1,0 +1,70 @@
+#!/bin/sh
+# First start: asks for a user name and password and makes that user. Runs on
+# the first console, before anyone can log in, and only until it has worked.
+flag=/var/lib/pinx/need-user
+[ -e "$flag" ] && [ "$(id -u)" = 0 ] || exit 0
+trap '' INT QUIT TSTP
+dmesg -n 1 2>/dev/null
+kill -55 1 # SIGRTMIN+21: systemd stops printing its progress over this
+pink='\033[95m' plain='\033[0m'
+printf '\033[H\033[2J\n  '"$pink"'Welcome to Pinkbuntu'"$plain"'\n\n'
+printf '  Make your user. You log in with it, and it can install programs.\n\n'
+
+while :; do
+	while :; do
+		printf '  User name: '
+		IFS= read -r name || exit 1
+		case "$name" in
+		"") continue ;;
+		[!a-z]* | *[!a-z0-9_-]*)
+			echo "  Use small letters, numbers, - and _, starting with a letter."
+			continue ;;
+		esac
+		[ ${#name} -le 32 ] || { echo "  That is too long."; continue; }
+		# An own user can only be here if the power went out halfway: go on.
+		id="$(id -u "$name" 2>/dev/null)"
+		if { [ -n "$id" ] && { [ "$id" -lt 1000 ] || [ "$id" -ge 60000 ]; }; } ||
+				{ [ -z "$id" ] && getent group "$name" >/dev/null; }; then
+			echo "  The system uses that name itself. Pick another."
+			continue
+		fi
+		break
+	done
+	stty -echo
+	while :; do
+		printf '  Password (it does not show while you type): '
+		IFS= read -r pass || { stty echo; exit 1; }
+		echo
+		[ ${#pass} -ge 6 ] || { echo "  Use at least 6 characters."; continue; }
+		printf '  Same password again: '
+		IFS= read -r again || { stty echo; exit 1; }
+		echo
+		[ "$pass" = "$again" ] && break
+		echo "  Those were not the same."
+	done
+	stty echo
+	if { id "$name" >/dev/null 2>&1 || useradd -m -s /bin/bash "$name"; } &&
+			usermod -aG video,input,render,sudo,lpadmin "$name" &&
+			printf '%s:%s\n' "$name" "$pass" | chpasswd; then
+		break
+	fi
+	printf '\n  That did not work. Try again.\n\n'
+done
+unset pass again
+if [ "$(readlink /etc/localtime)" = /usr/share/zoneinfo/Etc/UTC ]; then
+	while :; do
+		printf '\n  Time zone, like Europe/Paris or America/New_York (Enter for UTC): '
+		IFS= read -r tz || break
+		[ -n "$tz" ] || break
+		case "$tz" in
+		*..* | /* | *[!A-Za-z0-9/_+-]*) ;;
+		*) [ -f "/usr/share/zoneinfo/$tz" ] &&
+			ln -sf "/usr/share/zoneinfo/$tz" /etc/localtime && break ;;
+		esac
+		echo "  There is no zone with that name."
+	done
+fi
+rm -f "$flag"
+sync
+printf '\n  '"$pink"'All set, %s.'"$plain"' Now log in.\n' "$name"
+sleep 2

@@ -1,2 +1,0 @@
-# This image logs in by itself and has no password, so sudo asks for none.
-%sudo ALL=(ALL:ALL) NOPASSWD: ALL

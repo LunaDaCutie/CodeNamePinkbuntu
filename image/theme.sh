@@ -33,6 +33,9 @@ for f in netsurf-gtk debian-xterm debian-uxterm; do
 	printf '[Desktop Entry]\nType=Application\nName=%s\nExec=true\nNoDisplay=true\n' $f \
 		>"$R/usr/local/share/applications/$f.desktop"
 done
+mkdir -p "$S/plymouth/themes/pinkbuntu"
+install -m644 logo/boot/*.png logo/boot/pinkbuntu.* "$S/plymouth/themes/pinkbuntu/"
+install -m644 config/pinkbuntu-3dtest.desktop "$S/applications/"
 install -m644 config/mimeapps.list "$R/etc/xdg/"
 install -m644 logo/pinkbuntu.svg "$S/icons/hicolor/scalable/apps/"
 install -m644 config/gtk-3.0/gtk.css "$S/themes/Pinx/gtk-3.0/"

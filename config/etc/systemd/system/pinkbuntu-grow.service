@@ -1,0 +1,12 @@
+[Unit]
+Description=Use the whole stick or card
+ConditionPathExists=/var/lib/pinx/need-grow
+After=systemd-remount-fs.service
+Before=pinkbuntu-newuser.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/pinkbuntu-grow
+
+[Install]
+WantedBy=multi-user.target

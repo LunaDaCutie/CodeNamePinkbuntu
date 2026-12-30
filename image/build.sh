@@ -2,6 +2,7 @@
 # Builds a small Ubuntu disk that boots into pinx. Needs no root:
 #   unpack - unpack packages and make the disk (under fakeroot)
 #   setup  - boot once so Ubuntu configures itself inside the VM
+#   flash  - make pinkbuntu.img for USB sticks and SD cards, BIOS and UEFI
 set -eo pipefail
 cd "$(dirname "$0")/.."
 D="$HOME/.local/share/customubuntu"; V="${VMDIR:-$D/vm}"; ROOT="$V/root"
@@ -26,6 +27,9 @@ PKGS="$PKGS netsurf-gtk"
 PKGS="$PKGS firmware-carl9170 usb-modeswitch"
 # Documents and spreadsheets; opens and saves Word and Excel files.
 PKGS="$PKGS abiword gnumeric"
+# Graphics benchmark: glmark2 needs OpenGL 2.0, which even GMA 900-3150 get;
+# glxgears and glxinfo work with anything.
+PKGS="$PKGS glmark2-x11 mesa-utils"
 # The rest of stock Ubuntu's hardware support: sound, Bluetooth, mobile modems,
 # printers, scanners, USB drives, old PC cards, tablets, closed drivers.
 # services.sh keeps these from running until they are needed.
@@ -40,6 +44,14 @@ PKGS="$PKGS alsa-utils alsa-ucm-conf alsa-topology-conf firmware-sof-signed
  thunar-volman ntfs-3g dosfstools exfatprogs systemd-timesyncd thermald
  pcmciautils inputattach xserver-xorg-input-wacom ubuntu-drivers-common
  rtkit libmtp-runtime"
+# Starting from a stick or card, and growing to fill it.
+PKGS="$PKGS initramfs-tools zstd grub-pc-bin grub2-common fdisk
+ plymouth plymouth-label"
+# Your own additions, if there is an extras folder: *.deb to install, files/ to
+# copy over the system, setup.sh to run in it. Git leaves the folder alone.
+for d in extras/*.deb; do
+	[ ! -e "$d" ] || PKGS="$PKGS $(dpkg-deb -f "$d" Depends | sed 's/([^)]*)//g; s/|[^,]*//g; s/,/ /g; s/\blib\(c6\|gcc-s1\|stdc++6\)\b//g')"
+done
 . /etc/os-release
 mkdir -p "$V/debs"
 
@@ -76,6 +88,7 @@ unpack() {
 	install -m644 "$V/ubuntu.sources" "$ROOT/ubuntu.sources"
 	sed "s|@PKGS@|$(echo $PKGS)|; s|@TZ@|$(readlink /etc/localtime)|" image/first-boot.sh >"$ROOT/first-boot.sh"
 	chmod 755 "$ROOT/first-boot.sh"
+	[ ! -d extras ] || cp -r extras "$ROOT/extras"
 	rm -f "$V/disk.img"
 	/usr/sbin/mke2fs -q -t ext4 -L pinx -d "$ROOT" "$V/disk.img" 6G
 	dpkg-deb --fsys-tarfile "$(ls "$V"/debs/linux-image-[0-9]*.deb | head -1)" \
@@ -83,11 +96,51 @@ unpack() {
 	ls -lh "$V/disk.img" "$V/vmlinuz"; du -sh "$ROOT"
 }
 
+flash() {
+	local r="$V/flash-root.img" out="$V/pinkbuntu.img" f="$V/flash"
+	rm -rf "$f" "$r" "$out"; mkdir -p "$f/x" "$f/boot"
+	(cd "$f" && apt_ download -qq shim-signed grub-efi-amd64-signed grub-efi-ia32-bin
+	for d in *.deb; do dpkg-deb -x "$d" x; done)
+	cp "$f/x/usr/lib/shim/shimx64.efi.signed.latest" "$f/boot/BOOTX64.EFI"
+	cp "$f/x/usr/lib/shim/mmx64.efi" "$f/boot/"
+	cp "$f/x/usr/lib/grub/x86_64-efi-signed/grubx64.efi.signed" "$f/boot/grubx64.efi"
+	cp -r "$f/x/usr/lib/grub/i386-efi" "$f/boot/"
+	unshare -r /usr/sbin/mke2fs -q -t ext4 -d "$f/boot" "$f/boot.img" 64M
+
+	cp --sparse=always "$V/disk.img" "$r"
+	/usr/sbin/e2fsck -fp "$r" || [ $? -eq 1 ]
+	printf 'write image/flash-setup.sh /flash-setup.sh\nsif /flash-setup.sh mode 0100755\n' \
+		| /usr/sbin/debugfs -w "$r" -f -
+
+	# An MBR table: the oldest BIOSes know no other, and UEFI reads it too.
+	# 3565 MB in all, which fits every "4 GB" stick.
+	truncate -s 3565M "$out"
+	printf 'label: dos\nstart=1MiB, size=64MiB, type=ef\nstart=65MiB, type=83, bootable\n' \
+		| /usr/sbin/sfdisk -q "$out"
+	qemu-system-x86_64 -machine q35 -accel kvm -cpu host -smp 4 -m 2G -no-reboot \
+		-drive "file=$r,format=raw,if=virtio" \
+		-drive "file=$out,format=raw,if=virtio,discard=unmap,detect-zeroes=unmap" \
+		-drive "file=$f/boot.img,format=raw,if=virtio" \
+		-nic none -display none -serial stdio -monitor none -kernel "$V/vmlinuz" \
+		-append "root=/dev/vda rw console=ttyS0 init=/flash-setup.sh" \
+		</dev/null 2>&1 | tee "$V/flash.log"
+	grep -qa 'FLASH: OK' "$V/flash.log" || { echo "failed, see $V/flash.log"; exit 1; }
+	dd if="$out" of="$r" bs=1M skip=65 conv=sparse status=none
+	/usr/sbin/e2fsck -fn "$r"
+	rm -rf "$r" "$f"
+	ls -lsh "$out"
+}
+
 case "$1" in
 unpack)
 	if [ -z "$FAKEROOTKEY" ]; then exec fakeroot bash image/build.sh unpack; fi
 	unpack ;;
 setup)
-	image/run.sh setup ;;
-*) echo "usage: $0 unpack|setup"; exit 1 ;;
+	log="$V/setup.log"
+	bash image/run.sh setup </dev/null 2>&1 | tee "$log"
+	grep -qa 'FIRST-BOOT: OK' "$log" || { echo "setup failed, see $log"; exit 1; }
+	# The setup replaces files it is running from, so tidy the disk after it.
+	/usr/sbin/e2fsck -fp "$V/disk.img" || [ $? -eq 1 ] ;;
+flash) flash ;;
+*) echo "usage: $0 unpack|setup|flash"; exit 1 ;;
 esac

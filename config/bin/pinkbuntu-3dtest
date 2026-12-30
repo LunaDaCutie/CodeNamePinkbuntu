@@ -1,0 +1,28 @@
+#!/bin/sh
+# Shows what draws 3D on this PC, then runs glmark2.
+printf '\033]0;Graphics Benchmark\007'
+name="$(glxinfo -B 2>/dev/null | sed -n 's/^OpenGL renderer string: //p')"
+version="$(glxinfo -B 2>/dev/null | sed -n 's/^OpenGL version string: //p')"
+echo "Renderer: ${name:-none}"
+echo "OpenGL:   ${version:-none}"
+case "$name" in
+"") echo "3D does not work on this PC."; printf 'Press Enter to close.'; read -r _; exit 1 ;;
+*llvmpipe* | *softpipe* | *swrast*) echo "The CPU does the drawing, not the graphics chip." ;;
+*) echo "The graphics chip does the drawing." ;;
+esac
+trap : INT
+case "$version" in
+1.*)	# glmark2 needs OpenGL 2.0
+	printf '\nThis PC has OpenGL 1, so this runs glxgears. Ctrl+C stops it.\n\n'
+	vblank_mode=0 timeout 31 glxgears ;;
+*)	# 800x600 is the usual size for comparing scores, if the screen has room.
+	size=800x600
+	for m in /sys/class/drm/*/modes; do
+		read -r mode <"$m" || continue
+		[ "${mode#*x}" -ge 700 ] 2>/dev/null || size=640x480
+	done 2>/dev/null
+	printf '\nglmark2 at %s takes about 6 minutes. Ctrl+C stops it.\n\n' "$size"
+	glmark2 -s "$size" "$@" ;;
+esac
+printf '\nPress Enter to close.'
+read -r _

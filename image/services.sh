@@ -6,7 +6,8 @@ rm -f /etc/systemd/network/80-wired.network # NetworkManager does this now
 chmod 600 /etc/netplan/01-pinkbuntu.yaml
 systemctl disable systemd-networkd.service systemd-networkd.socket \
 	systemd-networkd-wait-online.service NetworkManager-wait-online.service
-systemctl enable NetworkManager systemd-resolved systemd-timesyncd pinx-power
+systemctl enable NetworkManager systemd-resolved systemd-timesyncd pinx-power \
+	pinkbuntu-newuser pinkbuntu-grow
 # Printing starts with the first print job or a visit to localhost:631.
 systemctl disable cups.service cups.path avahi-daemon.service
 systemctl enable cups.socket avahi-daemon.socket
@@ -21,4 +22,8 @@ systemctl --global enable pipewire.socket pipewire-pulse.socket
 for u in $(getent group sudo | cut -d: -f4 | tr , ' '); do
 	usermod -aG lpadmin "$u"
 done
+# The loading screen; image/flash-setup.sh puts it into the start files.
+t=/usr/share/plymouth/themes
+[ ! -e /usr/sbin/plymouthd ] || update-alternatives --quiet --install \
+	$t/default.plymouth default.plymouth $t/pinkbuntu/pinkbuntu.plymouth 200
 exit 0

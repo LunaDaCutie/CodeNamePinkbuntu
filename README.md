@@ -33,6 +33,30 @@ drivers are used:
 Tested so far only in emulation (first Opteron, Core 2 class CPU, 1 GB of RAM),
 not yet on real old graphics chips.
 
+## Putting it on a USB stick or SD card
+
+There is no installer. The image becomes the whole system disk: write it to a
+stick or card of 4 GB or more, start the PC from it, and it grows to fill all
+the space on the first start. This erases what was on the stick or card.
+
+- Rufus: pick the `.img` file, and "DD Image" if it asks
+- balenaEtcher, Popsicle (System76): pick the `.img` file and flash
+
+It starts on BIOS or CSM and on UEFI. If the download ends in `.xz`,
+balenaEtcher takes it as it is; for the others unpack it first (7-Zip).
+
+To build it yourself on Ubuntu or WSL, after compiling the desktop:
+
+    image/build.sh unpack
+    image/build.sh setup
+    image/build.sh flash
+
+The image ends up in `~/.local/share/customubuntu/vm/pinkbuntu.img`.
+
+To add your own packages, make an `extras` folder first, with `.deb` files, a
+`files/` folder to copy over the system, and a `setup.sh` to run in it. The
+ready-made image has NoirGuard added this way.
+
 ## What is in it
 
 - Network: NetworkManager. The panel's network icon lists Wi-Fi networks and
@@ -45,6 +69,11 @@ not yet on real old graphics chips.
 - Web: a small browser (the NetSurf engine) that searches with FrogFind. Pages
   that need modern JavaScript will not work in it.
   The project page opens at login; `touch ~/.config/pinx/no-welcome` stops that.
+- 3D test: System Tools > Graphics Benchmark runs glmark2 and says whether the
+  graphics chip or the CPU does the drawing.
+- Protection: NoirGuard blocks known-bad sites and scans files. It starts with
+  no lists; click "Update list" in it to download them. It is a build of a
+  separate project whose code is not in this repo.
 - Office: AbiWord and Gnumeric, which open and save Word and Excel files.
 - Files: Thunar. Terminal: xterm.
 
@@ -57,8 +86,10 @@ new one is out, run `pinkbuntu-upgrade`. It installs all updates first, then
 moves to the new release. The name, desktop and settings stay. Tried for real
 from 26.04 to 26.10, in both display modes.
 
-The test image logs in by itself and `sudo` asks for no password. Do not use
-it as it is on a PC that others can reach.
+The first start asks you to make a user and a password. There is no automatic
+login and no default password, and `sudo` asks for yours.
 
 Not affiliated with or endorsed by Canonical. Ubuntu is a trademark of
 Canonical Ltd.
+
+What changed: [CHANGELOG.md](CHANGELOG.md). License and warranty: [LICENSE](LICENSE).

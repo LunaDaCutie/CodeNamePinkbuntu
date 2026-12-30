@@ -1,0 +1,8 @@
+[Plymouth Theme]
+Name=Pinkbuntu
+Description=The heart logo, beating
+ModuleName=script
+
+[script]
+ImageDir=/usr/share/plymouth/themes/pinkbuntu
+ScriptFile=/usr/share/plymouth/themes/pinkbuntu/pinkbuntu.script
