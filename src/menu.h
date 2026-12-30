@@ -3,7 +3,7 @@
 #define PLUME_MENU_H
 
 #include <stdbool.h>
-#include <wlr/types/wlr_scene.h>
+#include <X11/Xlib.h>
 
 enum action { ACT_NONE, ACT_SPAWN, ACT_SPAWN_TERM, ACT_LOGOUT };
 
@@ -21,7 +21,7 @@ struct menu {
 	int n;
 	/* filled in while the menu is on screen */
 	int x, y, w, rows, scroll, hover;
-	struct wlr_scene_buffer *node;
+	Window win;
 };
 
 enum { MENU_APPS, MENU_PLACES, MENU_SYSTEM, MENU_COUNT };

@@ -3,7 +3,7 @@
 #   update.sh <folder with new .deb files> <package names...>
 set -eo pipefail
 cd "$(dirname "$0")/.."
-V="$HOME/.local/share/customubuntu/vm"; P="$V/payload"
+V="${VMDIR:-$HOME/.local/share/customubuntu/vm}"; P="$V/payload"
 pgrep -f "file=${DISK:-$V/disk.img}" >/dev/null && { echo "shut the VM down first"; exit 1; }
 debs="$1"; shift
 rm -rf "$P"; mkdir -p "$P/debs" "$P/files"

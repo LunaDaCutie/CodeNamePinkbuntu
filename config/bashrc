@@ -1,4 +1,5 @@
 # Loaded by plume-shell. Personal settings load first and stay untouched.
+unset XENVIRONMENT
 [ -f /etc/bash.bashrc ] && . /etc/bash.bashrc
 [ -f ~/.bashrc ] && . ~/.bashrc
 

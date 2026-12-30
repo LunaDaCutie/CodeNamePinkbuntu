@@ -4,10 +4,11 @@
 #   setup  - boot once so Ubuntu configures itself inside the VM
 set -eo pipefail
 cd "$(dirname "$0")/.."
-D="$HOME/.local/share/customubuntu"; V="$D/vm"; ROOT="$V/root"
+D="$HOME/.local/share/customubuntu"; V="${VMDIR:-$D/vm}"; ROOT="$V/root"
 PKGS="linux-image-generic systemd-sysv dbus dbus-user-session libpam-systemd
- udev kmod libwlroots-0.19 libpangocairo-1.0-0 foot foot-terminfo grim
- thunar humanity-icon-theme gsettings-desktop-schemas tzdata xwayland
+ udev kmod libpangocairo-1.0-0 libxrandr2 xserver-xorg-core
+ xserver-xorg-input-libinput xserver-xorg-video-intel xinit xauth xterm
+ thunar humanity-icon-theme gsettings-desktop-schemas tzdata
  fastfetch fonts-ubuntu xkb-data libgl1-mesa-dri iproute2 less"
 . /etc/os-release
 mkdir -p "$V/debs"
@@ -35,7 +36,7 @@ unpack() {
 	dpkg-deb -x "$V"/debs/humanity-icon-theme_*.deb "$V/hum"
 	sh image/theme.sh "$ROOT" "$V/hum/usr/share/icons"
 	install -m644 "$V/ubuntu.sources" "$ROOT/ubuntu.sources"
-	sed "s|@PKGS@|$(echo $PKGS)|" image/first-boot.sh >"$ROOT/first-boot.sh"
+	sed "s|@PKGS@|$(echo $PKGS)|; s|@TZ@|$(readlink /etc/localtime)|" image/first-boot.sh >"$ROOT/first-boot.sh"
 	chmod 755 "$ROOT/first-boot.sh"
 	rm -f "$V/disk.img"
 	/usr/sbin/mke2fs -q -t ext4 -L plume -d "$ROOT" "$V/disk.img" 6G

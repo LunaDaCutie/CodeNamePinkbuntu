@@ -5,7 +5,7 @@
 #include <cairo.h>
 #include <stdbool.h>
 #include <stdint.h>
-#include <wlr/types/wlr_scene.h>
+#include <X11/Xlib.h>
 
 /* Colours are 0xRRGGBB. */
 #define COL_DESKTOP 0x4B1528
@@ -26,13 +26,17 @@
 #define GRIP 5
 #define MENU_ROW 24
 
-/* Start painting a w x h (logical) image; finish with paint_end(). */
-cairo_t *paint_begin(int w, int h, double scale);
-void paint_end(cairo_t *cr, struct wlr_scene_buffer *node, int w, int h);
+/*
+ * Pictures are painted once and handed to the X server as window
+ * backgrounds. It repaints exposed areas by itself, without waking us.
+ */
+void draw_init(Display *dpy);
+cairo_t *paint_begin(int w, int h);
+void paint_end(cairo_t *cr, Window win);
+/* Like paint_end, but keeps the picture and returns it. */
+Pixmap paint_keep(cairo_t *cr, Window win);
 
 void set_col(cairo_t *cr, uint32_t rgb);
-void rgba(uint32_t rgb, float out[4]);
-void round_top(cairo_t *cr, double w, double h, double r);
 void fill_bar(cairo_t *cr, double w, double h);
 /* Draws one ellipsized line, vertically centred on cy. */
 void text(cairo_t *cr, double x, double cy, double maxw, uint32_t rgb,

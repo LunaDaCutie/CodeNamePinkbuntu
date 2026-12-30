@@ -1,6 +1,6 @@
 #!/bin/bash
 # Boots the disk in QEMU.   run.sh [window|setup|hidden]
-V="$HOME/.local/share/customubuntu/vm"
+V="${VMDIR:-$HOME/.local/share/customubuntu/vm}"
 mode="${1:-window}"
 if [ -w /dev/kvm ]; then accel=(-accel kvm -cpu host)
 else accel=(-accel tcg,thread=multi -cpu max); fi

@@ -12,29 +12,20 @@ R="$HOME/.local/share/customubuntu/sysroot"
 if [ "$PLUME_NS" = 1 ]; then
 	mount -t overlay overlay -o "lowerdir=$R/usr/bin:/usr/bin" /usr/bin
 	mount -t tmpfs tmpfs /tmp && mkdir -m 1777 /tmp/.X11-unix
-	Xvfb :77 -screen 0 1280x800x24 >/tmp/xvfb.log 2>&1 &
+	Xvfb :77 -screen 0 "${SIZE:-1280x800}x24" >/tmp/xvfb.log 2>&1 &
 	PLUME_NS=2 exec unshare -U --map-user=1000 --map-group=1000 \
 		bash tests/offscreen.sh
 fi
-export DISPLAY=:77 XDG_RUNTIME_DIR=/tmp/run WLR_BACKENDS=x11 \
-	WLR_RENDERER=pixman LIBGL_ALWAYS_SOFTWARE=1
+export DISPLAY=:77 XDG_RUNTIME_DIR=/tmp/run
 unset WAYLAND_DISPLAY
 mkdir -m 700 /tmp/run
-until_ok() { for _ in $(seq 30); do "$@" >/dev/null 2>&1 && return; sleep .1; done
+until_ok() { for _ in $(seq 40); do "$@" >/dev/null 2>&1 && return; sleep .1; done
 	echo "TIMEOUT: $*"; return 1; }
 until_ok xdotool getdisplaygeometry || { cat /tmp/xvfb.log; exit 1; }
 "$B/plume" >"$OUT/plume.log" 2>&1 &
 PLUME=$!
-until_ok test -S /tmp/run/wayland-0
-# The X11 window has no name under Xvfb, so ask what is under the pointer.
-win() { eval "$(xdotool mousemove 500 400 getmouselocation --shell)"
-	[ "$WINDOW" != "$ROOT" ] && [ "${WINDOW:-0}" != 0 ]; }
-eval "$(xdotool mousemove 1279 799 getmouselocation --shell)"; ROOT=$WINDOW
-until_ok win || exit 1
-xdotool windowmove "$WINDOW" 0 0 windowsize "$WINDOW" 1280 800
-xdotool windowfocus "$WINDOW"
-sleep .4
-shot() { sleep "${2:-.35}"; WAYLAND_DISPLAY=wayland-0 grim "$OUT/$1.png"; }
+sleep .8
+shot() { sleep "${2:-.3}"; xwd -root -silent -out "$OUT/$1.xwd"; }
 click() { xdotool mousemove "$1" "$2" sleep .06 click "${3:-1}"; sleep .12; }
 drag() { xdotool mousemove "$1" "$2" sleep .06 mousedown "${5:-1}" sleep .06 \
 	mousemove $((($1+$3)/2)) $((($2+$4)/2)) sleep .06 mousemove "$3" "$4" \
@@ -50,4 +41,11 @@ else
 	wait $PLUME
 	echo "plume had already exited: $?"
 fi
-grep -iE 'error|assert|Sanitizer' "$OUT/plume.log" | head -20
+grep -vE '^ +#|^$' "$OUT/plume.log" | head -20
+magick() { R="$HOME/.local/share/customubuntu/sysroot"
+	MAGICK_CONFIGURE_PATH="$R/etc/ImageMagick-7:$R/usr/share/ImageMagick-7" \
+	MAGICK_CODER_MODULE_PATH="$(find "$R" -type d -path '*coders' | head -1)" \
+	magick-im7.q16 "$@"; }
+magick montage $(ls -v "$OUT"/*.xwd) -tile 3x -resize "${THUMB:-640x}" -geometry +4+4 "$OUT/sheet.png"
+last="$(ls -v "$OUT"/*.xwd | head -1)"; magick "xwd:$last" "$OUT/first.png"
+rm -f "$OUT"/*.xwd

@@ -3,9 +3,12 @@ steps: key:ctrl-alt-t  type:text  wait:secs  shot:/path.png  power  quit"""
 import os, socket, sys, time
 s = socket.socket(socket.AF_UNIX)
 s.connect(os.environ.get("MON") or
-          os.path.expanduser("~/.local/share/customubuntu/vm/mon"))
+          os.path.join(os.environ.get("VMDIR") or
+          os.path.expanduser("~/.local/share/customubuntu/vm"), "mon"))
 NAMES = {" ": "spc", "\n": "ret", "-": "minus", ";": "semicolon", "/": "slash",
-         ".": "dot", "|": "shift-backslash", "=": "equal", ",": "comma"}
+         ".": "dot", "|": "shift-backslash", "=": "equal", ",": "comma",
+         "'": "apostrophe", "~": "shift-grave_accent", "_": "shift-minus",
+         ">": "shift-dot", "$": "shift-4", "*": "shift-8", "&": "shift-7"}
 def cmd(c):
     s.sendall((c + "\n").encode()); time.sleep(.04); s.recv(65536)
 for step in sys.argv[1:]:

@@ -1,0 +1,39 @@
+! Black terminal with pink text. Loaded only by plume-term.
+XTerm*termName: xterm-256color
+XTerm*utf8: 1
+XTerm*faceName: Ubuntu Sans Mono
+XTerm*faceSize: 11
+XTerm*geometry: 100x28
+XTerm*internalBorder: 6
+XTerm*borderWidth: 0
+XTerm*scrollBar: false
+XTerm*saveLines: 2000
+XTerm*cursorBlink: false
+XTerm*boldColors: false
+XTerm*metaSendsEscape: true
+XTerm*selectToClipboard: true
+XTerm*vt100.translations: #override \n\
+  Ctrl Shift <Key>C: copy-selection(CLIPBOARD) \n\
+  Ctrl Shift <Key>V: insert-selection(CLIPBOARD)
+XTerm*background: #000000
+XTerm*foreground: #ff8fc0
+XTerm*cursorColor: #ff4f9a
+XTerm*highlightColor: #d4537e
+XTerm*highlightTextColor: #000000
+XTerm*highlightColorMode: true
+XTerm*color0: #1a0a12
+XTerm*color1: #ff5555
+XTerm*color2: #8fe3b0
+XTerm*color3: #ffc777
+XTerm*color4: #c39bff
+XTerm*color5: #ff4f9a
+XTerm*color6: #f4a9c4
+XTerm*color7: #ffd6e6
+XTerm*color8: #8a5a70
+XTerm*color9: #ff7b7b
+XTerm*color10: #b4f5cc
+XTerm*color11: #ffdd9e
+XTerm*color12: #d9c2ff
+XTerm*color13: #ff7fb5
+XTerm*color14: #ffc4dc
+XTerm*color15: #ffffff

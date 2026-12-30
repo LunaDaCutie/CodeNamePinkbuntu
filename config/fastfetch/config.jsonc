@@ -13,7 +13,7 @@
     { "type": "separator", "string": "~" },
     { "type": "os", "key": "OS      " },
     { "type": "kernel", "key": "Kernel  " },
-    { "type": "custom", "key": "Desktop ", "format": "Plume (Wayland)" },
+    { "type": "custom", "key": "Desktop ", "format": "Plume (X11)" },
     { "type": "custom", "key": "Theme   ", "format": "Classic Pink Dark" },
     { "type": "terminal", "key": "Terminal" },
     { "type": "shell", "key": "Shell   " },

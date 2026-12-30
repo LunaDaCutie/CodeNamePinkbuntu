@@ -215,11 +215,11 @@ static struct menu *build_places(void) {
 	return m;
 }
 
-static struct menu *build_system(bool nested) {
+static struct menu *build_system(bool no_power) {
 	struct menu *m = new_menu();
 	add(m, "Log Out", ACT_LOGOUT, NULL);
-	/* In a window, these would stop the machine we are developing on. */
-	if (!nested) {
+	/* Under WSL, these would stop the machine we are developing on. */
+	if (!no_power) {
 		struct menu *s = new_menu();
 		add(s, "Suspend", ACT_SPAWN, "systemctl suspend");
 		add(s, "Restart", ACT_SPAWN, "systemctl reboot");
@@ -229,13 +229,13 @@ static struct menu *build_system(bool nested) {
 	return m;
 }
 
-struct menu *menu_build(int which, bool nested) {
+struct menu *menu_build(int which, bool no_power) {
 	switch (which) {
 	case MENU_APPS:
 		return build_apps();
 	case MENU_PLACES:
 		return build_places();
 	default:
-		return build_system(nested);
+		return build_system(no_power);
 	}
 }

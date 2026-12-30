@@ -1,7 +1,22 @@
-/* plume: a small Wayland compositor with a classic two-panel desktop. */
+/*
+ * plume: a small X11 window manager with a classic two-panel desktop.
+ *
+ * Made for very old PCs: there is no compositor, and pictures (panels, title
+ * bars, wallpaper) live in the X server as window backgrounds, so uncovering
+ * a window costs this program nothing.
+ */
 #define _GNU_SOURCE
-#include <linux/input-event-codes.h>
+#include <X11/XKBlib.h>
+#include <X11/Xatom.h>
+#include <X11/Xlib.h>
+#include <X11/Xutil.h>
+#include <X11/cursorfont.h>
+#include <X11/extensions/Xrandr.h>
+#include <X11/extensions/shape.h>
+#include <X11/keysym.h>
+#include <errno.h>
 #include <math.h>
+#include <poll.h>
 #include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -9,178 +24,136 @@
 #include <sys/wait.h>
 #include <time.h>
 #include <unistd.h>
-#include <wayland-server-core.h>
-#include <wlr/backend.h>
-#include <wlr/backend/session.h>
-#include <wlr/render/allocator.h>
-#include <wlr/render/wlr_renderer.h>
-#include <wlr/types/wlr_compositor.h>
-#include <wlr/types/wlr_cursor.h>
-#include <wlr/types/wlr_data_device.h>
-#include <wlr/types/wlr_fractional_scale_v1.h>
-#include <wlr/types/wlr_input_device.h>
-#include <wlr/types/wlr_keyboard.h>
-#include <wlr/types/wlr_output.h>
-#include <wlr/types/wlr_output_layout.h>
-#include <wlr/types/wlr_pointer.h>
-#include <wlr/types/wlr_primary_selection.h>
-#include <wlr/types/wlr_primary_selection_v1.h>
-#include <wlr/types/wlr_scene.h>
-#include <wlr/types/wlr_screencopy_v1.h>
-#include <wlr/types/wlr_seat.h>
-#include <wlr/types/wlr_server_decoration.h>
-#include <wlr/types/wlr_single_pixel_buffer_v1.h>
-#include <wlr/types/wlr_subcompositor.h>
-#include <wlr/types/wlr_viewporter.h>
-#include <wlr/types/wlr_xcursor_manager.h>
-#include <wlr/types/wlr_xdg_decoration_v1.h>
-#include <wlr/types/wlr_xdg_output_v1.h>
-#include <wlr/types/wlr_xdg_shell.h>
-#include <wlr/xwayland.h>
-#include <wlr/util/log.h>
-#include <xkbcommon/xkbcommon.h>
 
 #include "draw.h"
 #include "menu.h"
 
 #define NWS 4
-#define MAX_TASKS 64
+#define MAXC 256
 #define WS_W 24
+#define ALT Mod1Mask
+#define SUPER Mod4Mask
+#define MODS (ShiftMask | ControlMask | ALT | SUPER)
 
-/* What a scene node belongs to; stored in node.data. */
-enum kind { K_VIEW, K_TOP, K_BOTTOM, K_MENU, K_XPOPUP };
-struct owner {
-	enum kind kind;
+enum { LEFT = 1, RIGHT = 2, TOP = 4, BOTTOM = 8 };
+
+struct box {
+	int x, y, w, h;
 };
 
-struct view {
-	struct owner owner; /* first: node.data points here */
-	struct wl_list link; /* focus order, most recent first */
-	struct wl_list task; /* window list order */
-	struct wlr_xdg_toplevel *top; /* exactly one of top and x is set */
-	struct wlr_xwayland_surface *x;
-	struct wlr_scene_tree *xtree;
-	struct wlr_xdg_toplevel_decoration_v1 *deco;
-	struct wlr_scene_tree *tree, *content;
-	struct wlr_scene_rect *grip, *edge[3];
-	struct wlr_scene_buffer *title;
-	int px, y, ws, drawn_w;
-	struct wlr_box saved; /* frame position + content size */
-	bool mapped, minimized, maximized, fullscreen, drawn_active;
-	/* set while resizing from the left/top, to pin the other side */
-	uint32_t pin;
-	int pin_r, pin_b;
-	struct wl_listener map, unmap, commit, destroy, move, resize, maximize,
-		minimize, fs, set_title, deco_mode, deco_destroy;
-	struct wl_listener x_assoc, x_dissoc, x_conf, x_act, x_geo, x_deco;
+struct client {
+	Window win, frame, title, grip;
+	Window parent; /* WM_TRANSIENT_FOR */
+	struct box g; /* frame position, content size */
+	struct box saved;
+	int ws, minw, minh, incw, inch, basew, baseh;
+	int skip_unmap; /* UnmapNotify events that we caused */
+	bool minimized, maximized, fullscreen, bare, fixed;
+	bool can_delete, take_focus, no_input;
+	int drawn_w;
+	bool drawn_active;
+	char *name;
 };
 
-struct popup {
-	struct wlr_xdg_popup *popup;
-	struct wl_listener commit, destroy;
+enum atom {
+	WM_PROTOCOLS, WM_DELETE_WINDOW, WM_TAKE_FOCUS, WM_STATE, WM_CHANGE_STATE,
+	UTF8_STRING, MOTIF_HINTS, ROOT_PIXMAP, NET_SUPPORTED, NET_CHECK, NET_WM_NAME,
+	NET_ACTIVE, NET_CLIENTS, NET_STACKING, NET_NDESKTOPS, NET_DESKTOP,
+	NET_WORKAREA, NET_CLOSE, NET_MOVERESIZE, NET_EXTENTS, NET_WM_DESKTOP,
+	NET_STATE, NET_FULLSCREEN, NET_MAX_H, NET_MAX_V, NET_HIDDEN, NET_TYPE,
+	NET_DOCK, NET_DESKTOP_TYPE, NET_SPLASH, ATOM_COUNT
+};
+static char *atom_names[ATOM_COUNT] = {
+	"WM_PROTOCOLS", "WM_DELETE_WINDOW", "WM_TAKE_FOCUS", "WM_STATE",
+	"WM_CHANGE_STATE", "UTF8_STRING", "_MOTIF_WM_HINTS", "_XROOTPMAP_ID",
+	"_NET_SUPPORTED", "_NET_SUPPORTING_WM_CHECK", "_NET_WM_NAME",
+	"_NET_ACTIVE_WINDOW", "_NET_CLIENT_LIST", "_NET_CLIENT_LIST_STACKING",
+	"_NET_NUMBER_OF_DESKTOPS", "_NET_CURRENT_DESKTOP", "_NET_WORKAREA",
+	"_NET_CLOSE_WINDOW", "_NET_WM_MOVERESIZE", "_NET_FRAME_EXTENTS",
+	"_NET_WM_DESKTOP", "_NET_WM_STATE", "_NET_WM_STATE_FULLSCREEN",
+	"_NET_WM_STATE_MAXIMIZED_HORZ", "_NET_WM_STATE_MAXIMIZED_VERT",
+	"_NET_WM_STATE_HIDDEN", "_NET_WM_WINDOW_TYPE", "_NET_WM_WINDOW_TYPE_DOCK",
+	"_NET_WM_WINDOW_TYPE_DESKTOP", "_NET_WM_WINDOW_TYPE_SPLASH"
 };
 
-struct output {
-	struct wl_list link;
-	struct wlr_output *wlr;
-	struct wl_listener frame, state, destroy;
-};
-
-struct keyboard {
-	struct wl_list link;
-	struct wlr_keyboard *wlr;
-	struct wl_listener mods, key, destroy;
-};
-
-enum mode { M_PASS, M_MOVE, M_RESIZE };
+enum mode { M_NONE, M_MOVE, M_RESIZE };
 
 static struct {
-	struct wl_display *dpy;
-	struct wl_event_loop *loop;
-	struct wlr_session *session;
-	struct wlr_backend *backend;
-	struct wlr_renderer *renderer;
-	struct wlr_allocator *alloc;
-	struct wlr_scene *scene;
-	struct wlr_scene_output_layout *scene_layout;
-	struct wlr_scene_tree *l_bg, *l_win, *l_panel, *l_full, *l_xpop, *l_menu,
-		*l_drag;
-	struct wlr_scene_rect *bg;
-	struct wlr_scene_buffer *wall;
-	int wall_w, wall_h;
-	struct wlr_output_layout *layout;
-	struct wlr_xdg_shell *shell;
-	struct wlr_server_decoration_manager *kde_deco;
-	struct wlr_compositor *compositor;
-	struct wlr_xwayland *xw;
-	struct wl_listener xw_new, xw_ready;
-	struct wlr_cursor *cursor;
-	struct wlr_xcursor_manager *xcursor;
-	struct wlr_seat *seat;
-	struct wl_list outputs, views, tasks, keyboards;
-	struct wl_event_source *clock, *idle;
-	bool nested;
-	int exit_code;
+	Display *dpy;
+	Window root, check, top, bottom;
+	Atom a[ATOM_COUNT];
+	Cursor cur[11]; /* by edge bits */
+	int randr;
+	unsigned numlock;
+	struct box screen;
+	int rootw, rooth;
+	Pixmap wall;
 
-	struct view *focus, *cycling;
+	struct client *mru[MAXC], *task[MAXC]; /* focus order; window list order */
+	int n;
+	struct client *focus, *cycling;
 	int ws;
+	bool dirty; /* panels need painting */
+	bool no_power, quit;
+	int code;
+	Time now;
 
 	enum mode mode;
-	struct view *grab;
-	double grab_x, grab_y;
-	struct wlr_box grab_box;
-	uint32_t edges;
-	double hold_x, hold_y; /* surface origin while a button is held */
-	uint32_t click_ms;
-	struct view *click_view;
+	struct client *grab;
+	int grab_x, grab_y, edges;
+	struct box grab_box;
+	Time click;
+	struct client *click_c;
 
-	struct wlr_box screen; /* main output */
-	double scale;
-	struct owner own_top, own_bottom, own_menu;
-	struct wlr_scene_buffer *top, *bottom;
-	int menu_x[MENU_COUNT + 1];
-	struct view *task_view[MAX_TASKS];
-	int ntasks, task_x, task_w, ws_x;
-
-	int menu_open; /* -1 when closed */
+	int menu_x[MENU_COUNT + 1], menu_open;
 	struct menu *menus[2];
+	struct client *shown_task[MAXC];
+	int ntasks, task_x, task_w, ws_x;
 } S;
+
+static volatile sig_atomic_t stop;
 
 static const char *menu_names[MENU_COUNT] = { "Applications", "Places",
 	"System" };
 
-/* Listeners on global objects; wlroots wants them gone before teardown. */
-static struct wl_listener globals[24];
-static int nglobals;
+/* ---- helpers ---- */
 
-static void on(struct wl_signal *sig, wl_notify_func_t fn) {
-	struct wl_listener *l = &globals[nglobals++];
-	l->notify = fn;
-	wl_signal_add(sig, l);
+static int starting; /* set while claiming the screen */
+
+static int on_xerror(Display *d, XErrorEvent *e) {
+	(void)d;
+	if (starting && e->error_code == BadAccess) {
+		fprintf(stderr, "plume: another window manager is running\n");
+		exit(4);
+	}
+	/* Windows can vanish at any moment, so errors about them are normal. */
+	if (e->error_code != BadWindow && e->error_code != BadDrawable &&
+			e->error_code != BadMatch && e->error_code != BadAccess) {
+		char msg[128];
+		XGetErrorText(d, e->error_code, msg, sizeof(msg));
+		fprintf(stderr, "plume: X error: %s (request %d)\n", msg,
+			e->request_code);
+	}
+	return 0;
 }
 
-static void listen(struct wl_listener *l, struct wl_signal *sig,
-		wl_notify_func_t fn) {
-	l->notify = fn;
-	wl_signal_add(sig, l);
+static void on_signal(int sig) {
+	(void)sig;
+	stop = 1;
 }
-
-/* ---- launching ---- */
 
 static void spawn(const char *cmd, bool in_term) {
-	const char *term = getenv("PLUME_TERMINAL");
 	pid_t pid = fork();
 	if (pid == 0) {
-		sigset_t none;
-		sigemptyset(&none);
-		sigprocmask(SIG_SETMASK, &none, NULL);
+		close(ConnectionNumber(S.dpy));
 		setsid();
 		if (fork() == 0) { /* second fork: init reaps the program */
 			if (!in_term) {
 				execl("/bin/sh", "sh", "-c", cmd, (char *)NULL);
 			} else {
-				const char *try[] = { term ? term : "foot", "foot",
-					"x-terminal-emulator" };
+				const char *own = getenv("PLUME_TERMINAL");
+				const char *try[] = { own ? own : "plume-term",
+					"x-terminal-emulator", "xterm" };
 				for (int i = 0; i < 3; i++) {
 					if (cmd) {
 						execlp(try[i], try[i], "-e", "sh", "-c", cmd,
@@ -198,20 +171,73 @@ static void spawn(const char *cmd, bool in_term) {
 	}
 }
 
+static unsigned long *get_prop(Window w, Atom prop, Atom type,
+		unsigned long *n) {
+	Atom got;
+	int fmt;
+	unsigned long left;
+	unsigned char *data = NULL;
+	*n = 0;
+	if (XGetWindowProperty(S.dpy, w, prop, 0, 1024, False, type, &got, &fmt, n,
+			&left, &data) != Success || fmt != 32 || !*n) {
+		if (data) {
+			XFree(data);
+		}
+		*n = 0;
+		return NULL;
+	}
+	return (unsigned long *)data;
+}
+
+static void set_prop(Window w, enum atom prop, Atom type, const void *data,
+		int n) {
+	XChangeProperty(S.dpy, w, S.a[prop], type, 32, PropModeReplace, data, n);
+}
+
+static bool has_atom(Window w, enum atom prop, enum atom value) {
+	unsigned long n, *v = get_prop(w, S.a[prop], XA_ATOM, &n);
+	bool found = false;
+	for (unsigned long i = 0; i < n; i++) {
+		found |= v[i] == S.a[value];
+	}
+	if (v) {
+		XFree(v);
+	}
+	return found;
+}
+
+static void send_protocol(struct client *c, enum atom what) {
+	XEvent e = { .xclient = { .type = ClientMessage, .window = c->win,
+		.message_type = S.a[WM_PROTOCOLS], .format = 32,
+		.data.l = { (long)S.a[what], (long)S.now } } };
+	XSendEvent(S.dpy, c->win, False, NoEventMask, &e);
+}
+
+/* ---- geometry ---- */
+
+static int title_h(struct client *c) {
+	return c->bare || c->fullscreen ? 0 : TITLE_H;
+}
+static int border(struct client *c) {
+	return c->bare || c->fullscreen || c->maximized ? 0 : 1;
+}
+
+static struct box work_area(void) {
+	struct box b = S.screen;
+	b.y += PANEL_H;
+	b.h -= 2 * PANEL_H;
+	return b;
+}
+
+static bool shown(struct client *c) {
+	return c->ws == S.ws && !c->minimized;
+}
+
 /* ---- panels ---- */
 
-static const char *v_title(struct view *v) {
-	const char *t = v->x ? v->x->title : v->top->title;
-	return t && *t ? t : "Window";
-}
-
-static bool shown(struct view *v) {
-	return v->mapped && v->ws == S.ws && !v->minimized;
-}
-
 static void draw_top(void) {
-	int w = S.screen.width, x = 26;
-	cairo_t *cr = paint_begin(w, PANEL_H, S.scale);
+	int w = S.screen.w, x = 26;
+	cairo_t *cr = paint_begin(w, PANEL_H);
 	cairo_rectangle(cr, 0, 0, w, PANEL_H);
 	fill_bar(cr, w, PANEL_H);
 	set_col(cr, COL_LINE);
@@ -240,12 +266,12 @@ static void draw_top(void) {
 	strftime(buf, sizeof(buf), "%a %d %b, %H:%M", &tm);
 	int tw = text_width(buf, false);
 	text(cr, w - tw - 10, PANEL_H / 2.0, tw + 2, COL_TEXT, false, buf);
-	paint_end(cr, S.top, w, PANEL_H);
+	paint_end(cr, S.top);
 }
 
 static void draw_bottom(void) {
-	int w = S.screen.width;
-	cairo_t *cr = paint_begin(w, PANEL_H, S.scale);
+	int w = S.screen.w, busy[NWS] = { 0 };
+	cairo_t *cr = paint_begin(w, PANEL_H);
 	cairo_rectangle(cr, 0, 0, w, PANEL_H);
 	fill_bar(cr, w, PANEL_H);
 	set_col(cr, COL_LINE);
@@ -264,45 +290,30 @@ static void draw_bottom(void) {
 	S.ws_x = w - NWS * WS_W - 8;
 	S.task_x = 30;
 	S.ntasks = 0;
-	struct view *v;
-	wl_list_for_each(v, &S.tasks, task) {
-		if (v->mapped && v->ws == S.ws && S.ntasks < MAX_TASKS) {
-			S.task_view[S.ntasks++] = v;
+	for (int i = 0; i < S.n; i++) {
+		busy[S.task[i]->ws]++;
+		if (S.task[i]->ws == S.ws) {
+			S.shown_task[S.ntasks++] = S.task[i];
 		}
 	}
-	int room = S.ws_x - S.task_x - 10;
-	S.task_w = S.ntasks ? room / S.ntasks : 0;
-	if (S.task_w > 180) {
-		S.task_w = 180;
-	}
+	S.task_w = S.ntasks ? (S.ws_x - S.task_x - 10) / S.ntasks : 0;
+	S.task_w = S.task_w > 180 ? 180 : S.task_w;
+	cairo_set_line_width(cr, 1);
 	for (int i = 0; i < S.ntasks; i++) {
-		v = S.task_view[i];
+		struct client *c = S.shown_task[i];
 		int x = S.task_x + i * S.task_w;
-		bool act = v == S.focus;
+		bool act = c == S.focus;
 		set_col(cr, act ? COL_BUTTON : COL_PANEL_TOP);
 		cairo_rectangle(cr, x + .5, 3.5, S.task_w - 4, PANEL_H - 6);
 		cairo_fill_preserve(cr);
 		set_col(cr, act ? COL_ACCENT : COL_LINE);
-		cairo_set_line_width(cr, 1);
 		cairo_stroke(cr);
-		char label[256];
-		const char *t = v_title(v);
-		snprintf(label, sizeof(label), v->minimized ? "[%s]" : "%s", t);
-		/* snprintf may cut a character in half, which pango dislikes */
-		size_t n = strlen(label);
-		if (n == sizeof(label) - 1) {
-			while (n && ((unsigned char)label[n - 1] & 0xC0) == 0x80) {
-				n--;
-			}
-			label[n ? n - 1 : 0] = 0;
+		char *label = NULL;
+		if (asprintf(&label, c->minimized ? "[%s]" : "%s", c->name) >= 0) {
+			text(cr, x + 8, PANEL_H / 2.0 + .5, S.task_w - 18,
+				c->minimized ? COL_TEXT_DIM : COL_TEXT, false, label);
+			free(label);
 		}
-		text(cr, x + 8, PANEL_H / 2.0 + .5, S.task_w - 18,
-			v->minimized ? COL_TEXT_DIM : COL_TEXT, false, label);
-	}
-
-	int busy[NWS] = { 0 };
-	wl_list_for_each(v, &S.tasks, task) {
-		busy[v->ws] += v->mapped;
 	}
 	for (int i = 0; i < NWS; i++) {
 		int x = S.ws_x + i * WS_W;
@@ -313,153 +324,51 @@ static void draw_bottom(void) {
 		cairo_stroke(cr);
 		if (busy[i]) {
 			set_col(cr, COL_TEXT);
-			cairo_rectangle(cr, x + 6, 9, 9, 6);
+			cairo_rectangle(cr, x + 6.5, 9.5, 9, 6);
 			cairo_stroke(cr);
 		}
 	}
-	paint_end(cr, S.bottom, w, PANEL_H);
+	paint_end(cr, S.bottom);
 }
 
-static void redraw_idle(void *data) {
-	(void)data;
-	S.idle = NULL;
-	if (S.screen.width > 0) {
-		draw_top();
-		draw_bottom();
-	}
-}
-
-/* Many events can ask for a redraw; do it once per loop turn. */
 static void redraw_panels(void) {
-	if (!S.idle) {
-		S.idle = wl_event_loop_add_idle(S.loop, redraw_idle, NULL);
-	}
+	S.dirty = true; /* done once per loop turn */
 }
 
-static int on_clock(void *data) {
-	(void)data;
-	redraw_panels();
-	wl_event_source_timer_update(S.clock, (60 - time(NULL) % 60) * 1000 + 50);
-	return 0;
+/* ---- frames ---- */
+
+static unsigned long pixel(uint32_t rgb) {
+	XColor c = { .red = (rgb >> 16 & 255) * 257, .green = (rgb >> 8 & 255) * 257,
+		.blue = (rgb & 255) * 257, .flags = DoRed | DoGreen | DoBlue };
+	XAllocColor(S.dpy, DefaultColormap(S.dpy, DefaultScreen(S.dpy)), &c);
+	return c.pixel;
 }
 
-/* ---- windows: Wayland and X11 behind one set of calls ---- */
-
-static struct wlr_surface *v_surface(struct view *v) {
-	return v->x ? v->x->surface : v->top->base->surface;
-}
-static struct wlr_box v_geo(struct view *v) {
-	if (v->x) {
-		return (struct wlr_box){ 0, 0, v->x->width, v->x->height };
-	}
-	return v->top->base->geometry;
-}
-static void v_activate(struct view *v, bool on_) {
-	if (v->x) {
-		wlr_xwayland_surface_activate(v->x, on_);
-		if (on_) {
-			wlr_xwayland_surface_restack(v->x, NULL, XCB_STACK_MODE_ABOVE);
-		}
-	} else {
-		wlr_xdg_toplevel_set_activated(v->top, on_);
-	}
-}
-static void v_close(struct view *v) {
-	if (v->x) {
-		wlr_xwayland_surface_close(v->x);
-	} else {
-		wlr_xdg_toplevel_send_close(v->top);
-	}
-}
-static void v_tell_maximized(struct view *v, bool on_) {
-	if (v->x) {
-		wlr_xwayland_surface_set_maximized(v->x, on_, on_);
-	} else {
-		wlr_xdg_toplevel_set_maximized(v->top, on_);
-	}
-}
-static void v_tell_fullscreen(struct view *v, bool on_) {
-	if (v->x) {
-		wlr_xwayland_surface_set_fullscreen(v->x, on_);
-	} else {
-		wlr_xdg_toplevel_set_fullscreen(v->top, on_);
-	}
-}
-/* The Wayland protocol wants an answer even when nothing changes. */
-static void v_ack(struct view *v) {
-	if (v->top && v->top->base->initialized) {
-		wlr_xdg_surface_schedule_configure(v->top->base);
-	}
-}
-
-static bool framed(struct view *v) {
-	/* Programs that never ask for server frames draw their own. */
-	if (v->fullscreen) {
-		return false;
-	}
-	if (v->x) {
-		return !(v->x->decorations & (WLR_XWAYLAND_SURFACE_DECORATIONS_NO_BORDER
-			| WLR_XWAYLAND_SURFACE_DECORATIONS_NO_TITLE));
-	}
-	if (v->deco) {
-		return true;
-	}
-	/* GTK 3 asks through the older KDE protocol instead. */
-	struct wlr_server_decoration *d;
-	wl_list_for_each(d, &S.kde_deco->decorations, link) {
-		if (d->surface == v->top->base->surface) {
-			return d->mode == WLR_SERVER_DECORATION_MANAGER_MODE_SERVER;
-		}
-	}
-	return false;
-}
-static int title_h(struct view *v) {
-	return framed(v) ? TITLE_H : 0;
-}
-static int border(struct view *v) {
-	return framed(v) && !v->maximized ? 1 : 0;
-}
-
-/* Sizes are for the program's content. X11 also needs its position. */
-static void v_resize(struct view *v, int w, int h) {
-	if (v->x) {
-		wlr_xwayland_surface_configure(v->x, v->px + border(v),
-			v->y + title_h(v), w, h);
-	} else {
-		wlr_xdg_toplevel_set_size(v->top, w, h);
-	}
-}
-
-static struct wlr_box work_area(void) {
-	struct wlr_box b = S.screen;
-	b.y += PANEL_H;
-	b.height -= 2 * PANEL_H;
-	return b;
-}
-
-static void draw_title(struct view *v, int w) {
-	bool act = v == S.focus;
-	v->drawn_w = w;
-	v->drawn_active = act;
-	cairo_t *cr = paint_begin(w, TITLE_H, S.scale);
-	uint32_t line = act ? COL_ACCENT : COL_LINE;
-	double r = v->maximized ? 0.01 : 7;
-	round_top(cr, w, TITLE_H, r);
-	set_col(cr, line);
-	cairo_fill(cr);
+static void draw_title(struct client *c, int w) {
+	bool act = c == S.focus;
+	c->drawn_w = w;
+	c->drawn_active = act;
+	cairo_t *cr = paint_begin(w, TITLE_H);
+	set_col(cr, act ? COL_ACCENT : COL_LINE);
+	cairo_paint(cr);
 	cairo_save(cr);
 	cairo_translate(cr, 1, 1);
-	round_top(cr, w - 2, TITLE_H - 1, r > 1 ? r - 1 : r);
+	double r = c->maximized ? 0 : 6;
+	cairo_new_path(cr);
+	cairo_move_to(cr, 0, TITLE_H);
+	cairo_arc(cr, r, r, r, M_PI, 1.5 * M_PI);
+	cairo_arc(cr, w - 2 - r, r, r, 1.5 * M_PI, 2 * M_PI);
+	cairo_line_to(cr, w - 2, TITLE_H);
+	cairo_close_path(cr);
 	fill_bar(cr, w - 2, TITLE_H - 1);
 	cairo_restore(cr);
-
 	for (int i = 0; i < 3; i++) { /* close, minimize, maximize */
 		double cx = 14 + i * 19, cy = 13;
 		cairo_new_path(cr);
 		cairo_arc(cr, cx, cy, 7, 0, 2 * M_PI);
 		set_col(cr, i == 0 && act ? COL_ACCENT : COL_BUTTON);
 		cairo_fill(cr);
-		set_col(cr, act ? 0xFFFFFF : COL_TEXT_DIM);
+		set_col(cr, act && !(i == 2 && c->fixed) ? 0xFFFFFF : COL_TEXT_DIM);
 		cairo_set_line_width(cr, 1.4);
 		if (i == 0) {
 			cairo_move_to(cr, cx - 2.6, cy - 2.6);
@@ -474,173 +383,274 @@ static void draw_title(struct view *v, int w) {
 		}
 		cairo_stroke(cr);
 	}
-	text(cr, 68, 13, w - 78, act ? 0xFFFFFF : COL_TEXT_DIM, true,
-		v_title(v));
-	paint_end(cr, v->title, w, TITLE_H);
+	text(cr, 68, 13, w - 78, act ? 0xFFFFFF : COL_TEXT_DIM, true, c->name);
+	paint_end(cr, c->title);
 }
 
-/* Fit the frame around whatever size the program actually has. */
-static void view_frame(struct view *v, bool force) {
-	struct wlr_box g = v_geo(v);
-	int w = g.width, h = g.height;
-	int t = title_h(v), b = border(v), fw = w + 2 * b;
-	if (v->x && v->mapped && (v->x->x != v->px + b || v->x->y != v->y + t)) {
-		v_resize(v, w, h);
-	}
-	bool f = framed(v), act = v == S.focus;
-	wlr_scene_node_set_position(&v->tree->node, v->px, v->y);
-	wlr_scene_node_set_position(&v->content->node, b, t);
-	wlr_scene_node_set_enabled(&v->title->node, f);
-	wlr_scene_node_set_enabled(&v->grip->node, f && !v->maximized);
-	float c[4];
-	rgba(act ? COL_ACCENT : COL_LINE, c);
-	for (int i = 0; i < 3; i++) {
-		wlr_scene_node_set_enabled(&v->edge[i]->node, b > 0);
-		wlr_scene_rect_set_color(v->edge[i], c);
-	}
-	if (!f || w <= 0 || h <= 0) {
+/* Rounded top corners, cut with the shape extension like in the old days. */
+static void shape_frame(struct client *c, int fw, int fh) {
+	if (c->maximized || c->fullscreen || c->bare) {
+		XShapeCombineMask(S.dpy, c->frame, ShapeBounding, 0, 0, None, ShapeSet);
 		return;
 	}
-	wlr_scene_rect_set_size(v->grip, fw + 2 * GRIP, t + h + b + 2 * GRIP);
-	wlr_scene_rect_set_size(v->edge[0], 1, h);
-	wlr_scene_rect_set_size(v->edge[1], 1, h);
-	wlr_scene_rect_set_size(v->edge[2], fw, 1);
-	wlr_scene_node_set_position(&v->edge[0]->node, 0, t);
-	wlr_scene_node_set_position(&v->edge[1]->node, fw - 1, t);
-	wlr_scene_node_set_position(&v->edge[2]->node, 0, t + h);
-	if (force || v->drawn_w != fw || v->drawn_active != act) {
-		draw_title(v, fw);
+	static const int cut[] = { 5, 3, 2, 1, 1 };
+	XRectangle r[6];
+	for (int i = 0; i < 5; i++) {
+		r[i] = (XRectangle){ cut[i], i, fw - 2 * cut[i], 1 };
+	}
+	r[5] = (XRectangle){ 0, 5, fw, fh - 5 };
+	XShapeCombineRectangles(S.dpy, c->frame, ShapeBounding, 0, 0, r, 6, ShapeSet,
+		YXBanded);
+}
+
+static void tell_place(struct client *c) {
+	XEvent e = { .xconfigure = { .type = ConfigureNotify, .event = c->win,
+		.window = c->win, .x = c->g.x + border(c), .y = c->g.y + title_h(c),
+		.width = c->g.w, .height = c->g.h } };
+	XSendEvent(S.dpy, c->win, False, StructureNotifyMask, &e);
+}
+
+static void move_frame(struct client *c) {
+	XMoveWindow(S.dpy, c->frame, c->g.x, c->g.y);
+	if (!c->bare) {
+		XMoveWindow(S.dpy, c->grip, c->g.x - GRIP, c->g.y - GRIP);
 	}
 }
 
-static void view_show(struct view *v) {
-	wlr_scene_node_set_enabled(&v->tree->node, shown(v));
+/* Put frame, title and content where c->g says. */
+static void layout(struct client *c) {
+	int b = border(c), t = title_h(c);
+	int fw = c->g.w + 2 * b, fh = c->g.h + t + b;
+	XMoveResizeWindow(S.dpy, c->frame, c->g.x, c->g.y, fw, fh);
+	XMoveResizeWindow(S.dpy, c->win, b, t, c->g.w, c->g.h);
+	if (t) {
+		XResizeWindow(S.dpy, c->title, fw, TITLE_H);
+		XMapWindow(S.dpy, c->title);
+		if (c->drawn_w != fw || c->drawn_active != (c == S.focus)) {
+			draw_title(c, fw);
+		}
+	} else {
+		XUnmapWindow(S.dpy, c->title);
+	}
+	if (!c->bare) {
+		XMoveResizeWindow(S.dpy, c->grip, c->g.x - GRIP, c->g.y - GRIP,
+			fw + 2 * GRIP, fh + 2 * GRIP);
+	}
+	shape_frame(c, fw, fh);
+	tell_place(c);
+	long ext[4] = { b, b, t, b };
+	set_prop(c->win, NET_EXTENTS, XA_CARDINAL, ext, 4);
 }
 
-static struct view *view_from_top(struct wlr_xdg_toplevel *top) {
-	struct view *v;
-	wl_list_for_each(v, &S.views, link) {
-		if (v->top == top) {
-			return v;
+static void recolor(struct client *c) {
+	bool act = c == S.focus;
+	XSetWindowBackground(S.dpy, c->frame, pixel(act ? COL_ACCENT : COL_LINE));
+	XClearWindow(S.dpy, c->frame);
+	if (title_h(c)) {
+		draw_title(c, c->g.w + 2 * border(c));
+	}
+}
+
+static void view_show(struct client *c) {
+	if (shown(c)) {
+		if (!c->bare && !c->maximized && !c->fullscreen && !c->fixed) {
+			XMapWindow(S.dpy, c->grip);
+		} else {
+			XUnmapWindow(S.dpy, c->grip);
+		}
+		XMapWindow(S.dpy, c->frame);
+	} else {
+		XUnmapWindow(S.dpy, c->grip);
+		XUnmapWindow(S.dpy, c->frame);
+	}
+}
+
+/* Raise, but keep the panels above everything except fullscreen windows. */
+static void raise_client(struct client *c) {
+	if (c->fullscreen) {
+		XRaiseWindow(S.dpy, c->frame);
+	} else {
+		XWindowChanges wc = { .sibling = S.bottom, .stack_mode = Below };
+		XConfigureWindow(S.dpy, c->frame, CWSibling | CWStackMode, &wc);
+	}
+	XWindowChanges wc = { .sibling = c->frame, .stack_mode = Below };
+	XConfigureWindow(S.dpy, c->grip, CWSibling | CWStackMode, &wc);
+	for (int i = 0; i < S.n; i++) { /* dialogs stay above their window */
+		if (S.mru[i]->parent == c->win && S.mru[i] != c) {
+			raise_client(S.mru[i]);
+		}
+	}
+}
+
+/* ---- telling programs about state ---- */
+
+static void publish_clients(void) {
+	Window order[MAXC], stack[MAXC];
+	for (int i = 0; i < S.n; i++) {
+		order[i] = S.task[i]->win;
+		stack[S.n - 1 - i] = S.mru[i]->win;
+	}
+	set_prop(S.root, NET_CLIENTS, XA_WINDOW, order, S.n);
+	set_prop(S.root, NET_STACKING, XA_WINDOW, stack, S.n);
+}
+
+static void publish_state(struct client *c) {
+	Atom st[4];
+	int n = 0;
+	if (c->fullscreen) {
+		st[n++] = S.a[NET_FULLSCREEN];
+	}
+	if (c->maximized) {
+		st[n++] = S.a[NET_MAX_H];
+		st[n++] = S.a[NET_MAX_V];
+	}
+	if (c->minimized) {
+		st[n++] = S.a[NET_HIDDEN];
+	}
+	set_prop(c->win, NET_STATE, XA_ATOM, st, n);
+	long wm[2] = { c->minimized ? IconicState : NormalState, None };
+	set_prop(c->win, WM_STATE, S.a[WM_STATE], wm, 2);
+	long ws = c->ws;
+	set_prop(c->win, NET_WM_DESKTOP, XA_CARDINAL, &ws, 1);
+}
+
+/* ---- focus and window actions ---- */
+
+static struct client *find(Window w) {
+	for (int i = 0; i < S.n; i++) {
+		struct client *c = S.mru[i];
+		if (c->win == w || c->frame == w || c->title == w || c->grip == w) {
+			return c;
 		}
 	}
 	return NULL;
 }
 
-static void keyboard_to(struct wlr_surface *surface) {
-	struct wlr_keyboard *kb = wlr_seat_get_keyboard(S.seat);
-	if (kb && surface) {
-		wlr_seat_keyboard_notify_enter(S.seat, surface, kb->keycodes,
-			kb->num_keycodes, &kb->modifiers);
+/* Clicks on unfocused windows come to us first; Alt+drag always does. */
+static void grab_buttons(struct client *c, bool focused) {
+	unsigned locks[] = { 0, LockMask, S.numlock, S.numlock | LockMask };
+	XUngrabButton(S.dpy, AnyButton, AnyModifier, c->win);
+	if (!focused) {
+		XGrabButton(S.dpy, AnyButton, AnyModifier, c->win, False,
+			ButtonPressMask, GrabModeSync, GrabModeAsync, None, None);
+		return;
+	}
+	for (int i = 0; i < 4; i++) {
+		for (int b = Button1; b <= Button3; b += 2) {
+			XGrabButton(S.dpy, b, ALT | locks[i], c->win, False,
+				ButtonPressMask, GrabModeSync, GrabModeAsync, None, None);
+			XGrabButton(S.dpy, b, SUPER | locks[i], c->win, False,
+				ButtonPressMask, GrabModeSync, GrabModeAsync, None, None);
+		}
 	}
 }
 
-static void focus_view(struct view *v, bool reorder) {
-	struct view *old = S.focus;
-	if (v) {
-		wlr_scene_node_raise_to_top(&v->tree->node);
+static void focus_client(struct client *c, bool reorder) {
+	struct client *old = S.focus;
+	if (c) {
+		raise_client(c);
 		if (reorder) {
-			wl_list_remove(&v->link);
-			wl_list_insert(&S.views, &v->link);
+			int i = 0;
+			while (S.mru[i] != c) {
+				i++;
+			}
+			memmove(S.mru + 1, S.mru, i * sizeof(c));
+			S.mru[0] = c;
+			publish_clients();
 		}
 	}
-	if (old == v) {
-		return;
+	if (old != c) {
+		S.focus = c;
+		if (old) {
+			recolor(old);
+			grab_buttons(old, false);
+		}
+		if (c) {
+			recolor(c);
+			grab_buttons(c, true);
+		}
+		redraw_panels();
 	}
-	S.focus = v;
-	if (old && old->mapped) {
-		v_activate(old, false);
-		view_frame(old, false);
-	}
-	if (v) {
-		v_activate(v, true);
-		view_frame(v, false);
-		keyboard_to(v_surface(v));
+	Window w = c ? c->win : None;
+	if (!c) {
+		XSetInputFocus(S.dpy, S.check, RevertToPointerRoot, CurrentTime);
 	} else {
-		wlr_seat_keyboard_notify_clear_focus(S.seat);
+		if (!c->no_input) {
+			XSetInputFocus(S.dpy, c->win, RevertToPointerRoot, CurrentTime);
+		}
+		if (c->take_focus) {
+			send_protocol(c, WM_TAKE_FOCUS);
+		}
 	}
-	redraw_panels();
+	set_prop(S.root, NET_ACTIVE, XA_WINDOW, &w, 1);
 }
 
 static void focus_next_best(void) {
-	struct view *v;
-	wl_list_for_each(v, &S.views, link) {
-		if (shown(v)) {
-			focus_view(v, true);
+	for (int i = 0; i < S.n; i++) {
+		if (shown(S.mru[i])) {
+			focus_client(S.mru[i], true);
 			return;
 		}
 	}
-	focus_view(NULL, false);
+	focus_client(NULL, false);
 }
 
-static void set_minimized(struct view *v, bool on_) {
-	v->minimized = on_;
-	if (v->x) {
-		wlr_xwayland_surface_set_minimized(v->x, on_);
-	}
-	view_show(v);
-	if (on_) {
-		if (S.focus == v) {
-			focus_next_best();
-		}
-	} else {
-		focus_view(v, true);
+static void set_minimized(struct client *c, bool on) {
+	c->minimized = on;
+	view_show(c);
+	publish_state(c);
+	if (!on) {
+		focus_client(c, true);
+	} else if (S.focus == c) {
+		focus_next_best();
 	}
 	redraw_panels();
 }
 
-static void view_save(struct view *v) {
-	if (!v->maximized && !v->fullscreen) {
-		struct wlr_box g = v_geo(v);
-		v->saved = (struct wlr_box){ v->px, v->y, g.width, g.height };
-	}
-}
-
-/* Position and size a view according to its maximized/fullscreen state. */
-static void view_apply_state(struct view *v) {
-	struct wlr_box a = work_area();
-	if (v->fullscreen) {
-		v->px = S.screen.x;
-		v->y = S.screen.y;
-		v_resize(v, S.screen.width, S.screen.height);
-	} else if (v->maximized) {
-		v->px = a.x;
-		v->y = a.y;
-		v_resize(v, a.width, a.height - title_h(v));
+static void apply_state(struct client *c) {
+	struct box a = work_area();
+	if (c->fullscreen) {
+		c->g = S.screen;
+	} else if (c->maximized) {
+		c->g = (struct box){ a.x, a.y, a.w, a.h - title_h(c) };
 	} else {
-		v->px = v->saved.x;
-		v->y = v->saved.y;
-		v_resize(v, v->saved.width, v->saved.height);
+		c->g = c->saved;
 	}
-	wlr_scene_node_reparent(&v->tree->node,
-		v->fullscreen ? S.l_full : S.l_win);
-	view_frame(v, true);
+	c->drawn_w = 0;
+	layout(c);
+	view_show(c);
+	raise_client(c);
+	publish_state(c);
 }
 
-static void set_maximized(struct view *v, bool on_) {
-	if (v->maximized != on_) {
-		view_save(v);
-		v->maximized = on_;
-		v_tell_maximized(v, on_);
-		if (v->mapped) {
-			view_apply_state(v);
-			return;
-		}
+static void set_maximized(struct client *c, bool on) {
+	if (c->maximized == on || (on && c->fixed)) {
+		return;
 	}
-	v_ack(v);
+	if (!c->maximized && !c->fullscreen) {
+		c->saved = c->g;
+	}
+	c->maximized = on;
+	apply_state(c);
 }
 
-static void set_fullscreen(struct view *v, bool on_) {
-	if (v->fullscreen != on_) {
-		view_save(v);
-		v->fullscreen = on_;
-		v_tell_fullscreen(v, on_);
-		if (v->mapped) {
-			view_apply_state(v);
-			return;
-		}
+static void set_fullscreen(struct client *c, bool on) {
+	if (c->fullscreen == on) {
+		return;
 	}
-	v_ack(v);
+	if (!c->maximized && !c->fullscreen) {
+		c->saved = c->g;
+	}
+	c->fullscreen = on;
+	apply_state(c);
+}
+
+static void close_client(struct client *c) {
+	if (c->can_delete) {
+		send_protocol(c, WM_DELETE_WINDOW);
+	} else {
+		XKillClient(S.dpy, c->win);
+	}
 }
 
 static void set_workspace(int n) {
@@ -648,603 +658,384 @@ static void set_workspace(int n) {
 		return;
 	}
 	S.ws = n;
-	struct view *v;
-	wl_list_for_each(v, &S.views, link) {
-		view_show(v);
+	/* Show the new windows first, so the wallpaper does not flash. */
+	for (int i = S.n - 1; i >= 0; i--) {
+		if (shown(S.mru[i])) {
+			view_show(S.mru[i]);
+		}
 	}
+	for (int i = 0; i < S.n; i++) {
+		if (!shown(S.mru[i])) {
+			view_show(S.mru[i]);
+		}
+	}
+	long v = n;
+	set_prop(S.root, NET_DESKTOP, XA_CARDINAL, &v, 1);
 	focus_next_best();
 	redraw_panels();
 }
 
-static void send_to_workspace(struct view *v, int n) {
-	if (v && n >= 0 && n < NWS) {
-		v->ws = n;
+static void send_to_workspace(struct client *c, int n) {
+	if (c && n >= 0 && n < NWS) {
+		c->ws = n;
+		publish_state(c);
 		set_workspace(n);
-		focus_view(v, true);
+		focus_client(c, true);
 	}
 }
 
 static void show_desktop(void) {
-	struct view *v;
 	bool any = false;
-	wl_list_for_each(v, &S.views, link) {
-		any |= shown(v);
+	for (int i = 0; i < S.n; i++) {
+		any |= shown(S.mru[i]);
 	}
-	wl_list_for_each(v, &S.views, link) {
-		if (v->mapped && v->ws == S.ws) {
-			v->minimized = any;
-			view_show(v);
+	for (int i = 0; i < S.n; i++) {
+		struct client *c = S.mru[i];
+		if (c->ws == S.ws && c->minimized != any) {
+			c->minimized = any;
+			view_show(c);
+			publish_state(c);
 		}
 	}
 	focus_next_best();
 	redraw_panels();
 }
 
-static void end_grab(void) {
-	if (S.mode == M_RESIZE && S.grab && S.grab->top) {
-		wlr_xdg_toplevel_set_resizing(S.grab->top, false);
+/* ---- moving and resizing with the mouse ---- */
+
+static void begin_grab(struct client *c, enum mode mode, int edges, int x,
+		int y) {
+	if (c->fullscreen || (mode == M_RESIZE && (c->maximized || c->fixed))) {
+		return;
 	}
-	S.mode = M_PASS;
+	if (XGrabPointer(S.dpy, S.root, False,
+			ButtonReleaseMask | PointerMotionMask, GrabModeAsync, GrabModeAsync,
+			None, mode == M_MOVE ? None : S.cur[edges], CurrentTime)
+			!= GrabSuccess) {
+		return;
+	}
+	/* A quick click may be over already; its release will not come again. */
+	Window r, w;
+	int rx, ry, wx, wy;
+	unsigned held = 0;
+	XQueryPointer(S.dpy, S.root, &r, &w, &rx, &ry, &wx, &wy, &held);
+	if (!(held & (Button1Mask | Button2Mask | Button3Mask))) {
+		XUngrabPointer(S.dpy, CurrentTime);
+		return;
+	}
+	S.mode = mode;
+	S.grab = c;
+	S.edges = edges;
+	S.grab_x = x;
+	S.grab_y = y;
+	S.grab_box = c->g;
+}
+
+static void end_grab(void) {
+	XUngrabPointer(S.dpy, CurrentTime);
+	if (S.grab) {
+		tell_place(S.grab);
+	}
+	S.mode = M_NONE;
 	S.grab = NULL;
 }
 
-static void begin_grab(struct view *v, enum mode mode, uint32_t edges) {
-	if (v->fullscreen || (v->maximized && mode == M_RESIZE)) {
-		return;
+/* Smallest size and size steps the program asked for (terminals do). */
+static void fit_size(struct client *c, int *w, int *h) {
+	int minw = c->minw > 60 ? c->minw : 60, minh = c->minh > 20 ? c->minh : 20;
+	*w = *w < minw ? minw : *w;
+	*h = *h < minh ? minh : *h;
+	if (c->incw > 1) {
+		*w -= (*w - c->basew) % c->incw;
 	}
-	struct wlr_box geo = v_geo(v), *g = &geo;
-	S.mode = mode;
-	S.grab = v;
-	S.edges = edges;
-	S.grab_x = S.cursor->x;
-	S.grab_y = S.cursor->y;
-	S.grab_box = (struct wlr_box){ v->px, v->y, g->width, g->height };
-	if (mode == M_RESIZE) {
-		v->pin = edges;
-		v->pin_r = v->px + g->width;
-		v->pin_b = v->y + g->height;
-		if (v->top) {
-			wlr_xdg_toplevel_set_resizing(v->top, true);
-		}
+	if (c->inch > 1) {
+		*h -= (*h - c->baseh) % c->inch;
 	}
-	wlr_seat_pointer_clear_focus(S.seat);
 }
 
-static void grab_motion(void) {
-	struct view *v = S.grab;
-	int dx = (int)(S.cursor->x - S.grab_x), dy = (int)(S.cursor->y - S.grab_y);
+static void grab_motion(int x, int y) {
+	struct client *c = S.grab;
+	int dx = x - S.grab_x, dy = y - S.grab_y;
 	if (S.mode == M_MOVE) {
-		struct wlr_box a = work_area();
-		if (v->maximized) { /* a real drag pulls it loose, a click does not */
+		struct box a = work_area();
+		if (c->maximized) { /* a real drag pulls it loose, a click does not */
 			if (abs(dx) + abs(dy) < 8) {
 				return;
 			}
-			double frac = (S.grab_x - v->px) / S.grab_box.width;
-			v->saved.x = (int)(S.grab_x - v->saved.width * frac);
-			v->saved.y = v->y;
-			v->maximized = false;
-			v_tell_maximized(v, false);
-			view_apply_state(v);
-			S.grab_box.x = v->px;
-			S.grab_box.y = v->y;
+			c->saved.x = S.grab_x - c->saved.w * (S.grab_x - c->g.x) / c->g.w;
+			c->saved.y = c->g.y;
+			c->maximized = false;
+			apply_state(c);
+			S.grab_box = c->g;
 		}
-		v->px = S.grab_box.x + dx;
-		v->y = S.grab_box.y + dy;
-		if (v->y < a.y) { /* keep the title bar reachable */
-			v->y = a.y;
+		c->g.x = S.grab_box.x + dx;
+		c->g.y = S.grab_box.y + dy;
+		c->g.y = c->g.y < a.y ? a.y : c->g.y;
+		if (c->g.y > a.y + a.h - TITLE_H) { /* keep the title reachable */
+			c->g.y = a.y + a.h - TITLE_H;
 		}
-		if (v->y > a.y + a.height - TITLE_H) {
-			v->y = a.y + a.height - TITLE_H;
-		}
-		view_frame(v, false);
+		move_frame(c);
 		return;
 	}
-	int w = S.grab_box.width, h = S.grab_box.height;
-	w += S.edges & WLR_EDGE_RIGHT ? dx : S.edges & WLR_EDGE_LEFT ? -dx : 0;
-	h += S.edges & WLR_EDGE_BOTTOM ? dy : S.edges & WLR_EDGE_TOP ? -dy : 0;
-	int minw = 0, minh = 0;
-	if (v->top) {
-		minw = v->top->current.min_width;
-		minh = v->top->current.min_height;
-	} else if (v->x->size_hints) {
-		minw = v->x->size_hints->min_width;
-		minh = v->x->size_hints->min_height;
+	struct box g = S.grab_box;
+	int w = g.w + (S.edges & RIGHT ? dx : S.edges & LEFT ? -dx : 0);
+	int h = g.h + (S.edges & BOTTOM ? dy : S.edges & TOP ? -dy : 0);
+	fit_size(c, &w, &h);
+	if (w == c->g.w && h == c->g.h) {
+		return;
 	}
-	w = w < minw ? minw : w;
-	h = h < minh ? minh : h;
-	w = w < 100 ? 100 : w;
-	h = h < 40 ? 40 : h;
-	if (v->x) { /* X11 windows take the new place and size at once */
-		v->px = S.edges & WLR_EDGE_LEFT ? v->pin_r - w : v->px;
-		v->y = S.edges & WLR_EDGE_TOP ? v->pin_b - h : v->y;
-	}
-	v_resize(v, w, h);
+	c->g.x = S.edges & LEFT ? g.x + g.w - w : g.x;
+	c->g.y = S.edges & TOP ? g.y + g.h - h : g.y;
+	c->g.w = w;
+	c->g.h = h;
+	layout(c);
 }
 
-/* ---- xdg-shell ---- */
-
-static void view_mapped(struct view *v) {
-	static int cascade;
-	struct wlr_box a = work_area(), geo = v_geo(v), *g = &geo;
-	v->mapped = true;
-	v->ws = S.ws;
-	/* Small screens: never open larger than the space between the panels. */
-	int maxw = a.width - 2 * border(v), maxh = a.height - title_h(v) - border(v);
-	bool shrink = g->width > maxw || g->height > maxh;
-	g->width = g->width > maxw ? maxw : g->width;
-	g->height = g->height > maxh ? maxh : g->height;
-	int off = (cascade++ % 6) * 28;
-	v->px = a.x + (a.width - g->width) / 2 + off - 70;
-	v->y = a.y + (a.height - g->height - title_h(v)) / 2 + off - 70;
-	int right = a.x + a.width - g->width - 2 * border(v);
-	int low = a.y + a.height - g->height - title_h(v) - border(v);
-	v->px = v->px > right ? right : v->px;
-	v->y = v->y > low ? low : v->y;
-	v->px = v->px < a.x ? a.x : v->px;
-	v->y = v->y < a.y ? a.y : v->y;
-	v->saved = (struct wlr_box){ v->px, v->y, g->width, g->height };
-	if (v->maximized || v->fullscreen) {
-		v->saved.width = a.width * 2 / 3;
-		v->saved.height = a.height * 2 / 3;
-		view_apply_state(v);
-	} else if (shrink) {
-		v_resize(v, g->width, g->height);
+static int edges_at(struct client *c, int x, int y) {
+	int fw = c->g.w + 2 * border(c), fh = c->g.h + title_h(c) + border(c);
+	int k = 14, e = 0;
+	x -= c->g.x;
+	y -= c->g.y;
+	if (c->maximized || c->fullscreen || c->fixed || c->bare ||
+			(x >= 1 && y >= 1 && x < fw - 1 && y < fh - 1)) {
+		return 0;
 	}
-	wl_list_insert(S.tasks.prev, &v->task);
-	view_show(v);
-	view_frame(v, true);
-	focus_view(v, true);
+	e |= x < k ? LEFT : x >= fw - k ? RIGHT : 0;
+	e |= y < k ? TOP : y >= fh - k ? BOTTOM : 0;
+	return e;
+}
+
+/* ---- taking over windows ---- */
+
+static void read_name(struct client *c) {
+	Atom type;
+	int fmt;
+	unsigned long n, left;
+	unsigned char *d = NULL;
+	free(c->name);
+	c->name = NULL;
+	if (XGetWindowProperty(S.dpy, c->win, S.a[NET_WM_NAME], 0, 256, False,
+			S.a[UTF8_STRING], &type, &fmt, &n, &left, &d) == Success && d && n) {
+		c->name = strndup((char *)d, n);
+	}
+	if (d) {
+		XFree(d);
+	}
+	XTextProperty tp;
+	if (!c->name && XGetWMName(S.dpy, c->win, &tp) && tp.value) {
+		char **list = NULL;
+		int count = 0;
+		if (Xutf8TextPropertyToTextList(S.dpy, &tp, &list, &count) >= 0 &&
+				count > 0) {
+			c->name = strdup(list[0]);
+		}
+		if (list) {
+			XFreeStringList(list);
+		}
+		XFree(tp.value);
+	}
+	if (!c->name || !*c->name) {
+		free(c->name);
+		c->name = strdup("Window");
+	}
+}
+
+static void read_hints(struct client *c) {
+	XSizeHints h = { 0 };
+	long got;
+	c->minw = c->minh = c->basew = c->baseh = c->incw = c->inch = 0;
+	c->fixed = false;
+	if (XGetWMNormalHints(S.dpy, c->win, &h, &got)) {
+		if (h.flags & PMinSize) {
+			c->minw = h.min_width;
+			c->minh = h.min_height;
+		}
+		if (h.flags & PBaseSize) {
+			c->basew = h.base_width;
+			c->baseh = h.base_height;
+		}
+		if (h.flags & PResizeInc) {
+			c->incw = h.width_inc;
+			c->inch = h.height_inc;
+		}
+		c->fixed = (h.flags & PMinSize) && (h.flags & PMaxSize) &&
+			h.min_width > 0 && h.min_width == h.max_width &&
+			h.min_height == h.max_height;
+	}
+	XWMHints *wh = XGetWMHints(S.dpy, c->win);
+	c->no_input = wh && (wh->flags & InputHint) && !wh->input;
+	if (wh) {
+		XFree(wh);
+	}
+	c->can_delete = c->take_focus = false;
+	Atom *p = NULL;
+	int n = 0;
+	if (XGetWMProtocols(S.dpy, c->win, &p, &n)) {
+		for (int i = 0; i < n; i++) {
+			c->can_delete |= p[i] == S.a[WM_DELETE_WINDOW];
+			c->take_focus |= p[i] == S.a[WM_TAKE_FOCUS];
+		}
+		XFree(p);
+	}
+	/* Programs that draw their own title bar turn ours off this way. */
+	unsigned long k, *m = get_prop(c->win, S.a[MOTIF_HINTS], S.a[MOTIF_HINTS],
+		&k);
+	c->bare = (m && k >= 3 && (m[0] & 2) && m[2] == 0) ||
+		has_atom(c->win, NET_TYPE, NET_SPLASH);
+	if (m) {
+		XFree(m);
+	}
+}
+
+static void place(struct client *c, bool keep) {
+	static int cascade;
+	struct box a = work_area();
+	int b = border(c), t = title_h(c);
+	/* Small screens: never open larger than the room between the panels. */
+	if (!c->fixed) {
+		int w = c->g.w > a.w - 2 * b ? a.w - 2 * b : c->g.w;
+		int h = c->g.h > a.h - t - b ? a.h - t - b : c->g.h;
+		if (w != c->g.w || h != c->g.h) {
+			fit_size(c, &w, &h);
+			c->g.w = w;
+			c->g.h = h;
+		}
+	}
+	int fw = c->g.w + 2 * b, fh = c->g.h + t + b;
+	struct client *p = c->parent ? find(c->parent) : NULL;
+	if (p) {
+		c->g.x = p->g.x + (p->g.w - fw) / 2;
+		c->g.y = p->g.y + (p->g.h - fh) / 2;
+	} else if (!keep) {
+		int off = c->bare ? 70 : (cascade++ % 6) * 28;
+		c->g.x = a.x + (a.w - fw) / 2 + off - 70;
+		c->g.y = a.y + (a.h - fh) / 2 + off - 70;
+	}
+	if (c->g.x + fw > a.x + a.w) {
+		c->g.x = a.x + a.w - fw;
+	}
+	if (c->g.y + fh > a.y + a.h) {
+		c->g.y = a.y + a.h - fh;
+	}
+	c->g.x = c->g.x < a.x ? a.x : c->g.x;
+	c->g.y = c->g.y < a.y ? a.y : c->g.y;
+}
+
+static void manage(Window w, bool existing) {
+	XWindowAttributes wa;
+	if (find(w) || S.n >= MAXC || !XGetWindowAttributes(S.dpy, w, &wa) ||
+			wa.override_redirect ||
+			(existing && wa.map_state != IsViewable)) {
+		return;
+	}
+	if (has_atom(w, NET_TYPE, NET_DOCK) ||
+			has_atom(w, NET_TYPE, NET_DESKTOP_TYPE)) {
+		XMapWindow(S.dpy, w); /* no frame, and it places itself */
+		return;
+	}
+	struct client *c = calloc(1, sizeof(*c));
+	if (!c) {
+		return;
+	}
+	c->win = w;
+	c->ws = S.ws;
+	c->g = (struct box){ wa.x, wa.y, wa.width, wa.height };
+	read_name(c);
+	read_hints(c);
+	if (!XGetTransientForHint(S.dpy, w, &c->parent) || c->parent == S.root) {
+		c->parent = None;
+	}
+	struct client *p = c->parent ? find(c->parent) : NULL;
+	if (p) {
+		c->ws = p->ws;
+	}
+	XSizeHints h = { 0 };
+	long got;
+	bool user_place = XGetWMNormalHints(S.dpy, w, &h, &got) &&
+		(h.flags & USPosition);
+	place(c, existing || user_place);
+	c->saved = c->g;
+
+	XSetWindowAttributes at = { .override_redirect = True,
+		.background_pixel = pixel(COL_LINE),
+		.event_mask = SubstructureRedirectMask | SubstructureNotifyMask |
+			ButtonPressMask };
+	c->frame = XCreateWindow(S.dpy, S.root, c->g.x, c->g.y, 10, 10, 0,
+		CopyFromParent, InputOutput, CopyFromParent,
+		CWOverrideRedirect | CWBackPixel | CWEventMask, &at);
+	c->title = XCreateSimpleWindow(S.dpy, c->frame, 0, 0, 10, TITLE_H, 0, 0,
+		pixel(COL_PANEL_TOP));
+	at.event_mask = ButtonPressMask | PointerMotionMask;
+	c->grip = XCreateWindow(S.dpy, S.root, 0, 0, 10, 10, 0, 0, InputOnly,
+		CopyFromParent, CWOverrideRedirect | CWEventMask, &at);
+
+	memmove(S.mru + 1, S.mru, S.n * sizeof(c));
+	S.mru[0] = c;
+	S.task[S.n++] = c;
+
+	XAddToSaveSet(S.dpy, w); /* the window survives if we do not */
+	XSelectInput(S.dpy, w, PropertyChangeMask);
+	XSetWindowBorderWidth(S.dpy, w, 0);
+	c->skip_unmap = wa.map_state != IsUnmapped;
+	XReparentWindow(S.dpy, w, c->frame, border(c), title_h(c));
+	c->fullscreen = has_atom(w, NET_STATE, NET_FULLSCREEN);
+	c->maximized = !c->fixed && has_atom(w, NET_STATE, NET_MAX_H) &&
+		has_atom(w, NET_STATE, NET_MAX_V);
+	apply_state(c);
+	XMapWindow(S.dpy, w);
+	grab_buttons(c, false);
+	if (shown(c)) {
+		focus_client(c, true);
+	}
+	publish_clients();
 	redraw_panels();
 }
 
-static void on_map(struct wl_listener *l, void *data) {
-	(void)data;
-	struct view *v = wl_container_of(l, v, map);
-	view_mapped(v);
-}
-
-static void view_unmapped(struct view *v) {
-	v->mapped = false;
-	v->minimized = false;
-	if (S.grab == v) {
-		S.mode = M_PASS;
+static void unmanage(struct client *c, bool alive) {
+	int i = 0;
+	while (S.mru[i] != c) {
+		i++;
+	}
+	memmove(S.mru + i, S.mru + i + 1, (S.n - i - 1) * sizeof(c));
+	i = 0;
+	while (S.task[i] != c) {
+		i++;
+	}
+	memmove(S.task + i, S.task + i + 1, (S.n - i - 1) * sizeof(c));
+	S.n--;
+	if (S.grab == c) {
 		S.grab = NULL;
+		end_grab();
 	}
-	if (S.click_view == v) {
-		S.click_view = NULL;
+	S.click_c = S.click_c == c ? NULL : S.click_c;
+	S.cycling = S.cycling == c ? NULL : S.cycling;
+	S.ntasks = 0; /* the drawn window list may hold c */
+	if (alive) {
+		long wm[2] = { WithdrawnState, None };
+		set_prop(c->win, WM_STATE, S.a[WM_STATE], wm, 2);
+		XUngrabButton(S.dpy, AnyButton, AnyModifier, c->win);
+		XSelectInput(S.dpy, c->win, NoEventMask);
+		XReparentWindow(S.dpy, c->win, S.root, c->g.x, c->g.y);
+		XRemoveFromSaveSet(S.dpy, c->win);
 	}
-	if (S.cycling == v) {
-		S.cycling = NULL;
-	}
-	wl_list_remove(&v->task);
-	wl_list_init(&v->task);
-	view_show(v);
-	if (S.focus == v) {
+	XDestroyWindow(S.dpy, c->frame);
+	XDestroyWindow(S.dpy, c->grip);
+	bool had = S.focus == c;
+	free(c->name);
+	free(c);
+	if (had) {
 		S.focus = NULL;
 		focus_next_best();
 	}
+	publish_clients();
 	redraw_panels();
-}
-
-static void on_unmap(struct wl_listener *l, void *data) {
-	(void)data;
-	struct view *v = wl_container_of(l, v, unmap);
-	view_unmapped(v);
-}
-
-static void on_commit(struct wl_listener *l, void *data) {
-	(void)data;
-	struct view *v = wl_container_of(l, v, commit);
-	if (v->top->base->initial_commit) {
-		if (v->deco) {
-			wlr_xdg_toplevel_decoration_v1_set_mode(v->deco,
-				WLR_XDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE);
-		}
-		struct wlr_box a = work_area();
-		if (v->fullscreen) {
-			wlr_xdg_toplevel_set_size(v->top, S.screen.width,
-				S.screen.height);
-		} else if (v->maximized) {
-			wlr_xdg_toplevel_set_size(v->top, a.width,
-				a.height - title_h(v));
-		} else {
-			wlr_xdg_toplevel_set_size(v->top, 0, 0);
-		}
-		return;
-	}
-	if (!v->mapped) {
-		return;
-	}
-	if (v->pin) {
-		if (v->pin & WLR_EDGE_LEFT) {
-			v->px = v->pin_r - v->top->base->geometry.width;
-		}
-		if (v->pin & WLR_EDGE_TOP) {
-			v->y = v->pin_b - v->top->base->geometry.height;
-		}
-		if (S.grab != v && !v->top->current.resizing) {
-			v->pin = 0; /* the program has caught up with the last size */
-		}
-	}
-	view_frame(v, false);
-}
-
-static void on_view_destroy(struct wl_listener *l, void *data) {
-	(void)data;
-	struct view *v = wl_container_of(l, v, destroy);
-	struct wl_listener *all[] = { &v->map, &v->unmap, &v->commit, &v->destroy,
-		&v->move, &v->resize, &v->maximize, &v->minimize, &v->fs,
-		&v->set_title };
-	for (size_t i = 0; i < sizeof(all) / sizeof(*all); i++) {
-		wl_list_remove(&all[i]->link);
-	}
-	if (v->deco) {
-		wl_list_remove(&v->deco_mode.link);
-		wl_list_remove(&v->deco_destroy.link);
-	}
-	wl_list_remove(&v->link);
-	wlr_scene_node_destroy(&v->tree->node);
-	free(v);
-}
-
-static void on_req_move(struct wl_listener *l, void *data) {
-	(void)data;
-	struct view *v = wl_container_of(l, v, move);
-	if (v->mapped && S.seat->pointer_state.button_count > 0) {
-		begin_grab(v, M_MOVE, 0);
-	}
-}
-static void on_req_resize(struct wl_listener *l, void *data) {
-	struct wlr_xdg_toplevel_resize_event *e = data;
-	struct view *v = wl_container_of(l, v, resize);
-	if (v->mapped && S.seat->pointer_state.button_count > 0) {
-		begin_grab(v, M_RESIZE, e->edges);
-	}
-}
-static void on_req_maximize(struct wl_listener *l, void *data) {
-	(void)data;
-	struct view *v = wl_container_of(l, v, maximize);
-	set_maximized(v, v->top->requested.maximized);
-}
-static void on_req_minimize(struct wl_listener *l, void *data) {
-	(void)data;
-	struct view *v = wl_container_of(l, v, minimize);
-	if (v->mapped && v->top->requested.minimized) {
-		set_minimized(v, true);
-	}
-}
-static void on_req_fullscreen(struct wl_listener *l, void *data) {
-	(void)data;
-	struct view *v = wl_container_of(l, v, fs);
-	set_fullscreen(v, v->top->requested.fullscreen);
-}
-static void on_set_title(struct wl_listener *l, void *data) {
-	(void)data;
-	struct view *v = wl_container_of(l, v, set_title);
-	if (v->mapped) {
-		view_frame(v, true);
-		redraw_panels();
-	}
-}
-
-static struct view *new_view(void) {
-	struct view *v = calloc(1, sizeof(*v));
-	if (!v) {
-		return NULL;
-	}
-	const float clear[4] = { 0 };
-	v->owner.kind = K_VIEW;
-	v->ws = S.ws;
-	v->tree = wlr_scene_tree_create(S.l_win);
-	v->tree->node.data = &v->owner;
-	v->grip = wlr_scene_rect_create(v->tree, 0, 0, clear);
-	wlr_scene_node_set_position(&v->grip->node, -GRIP, -GRIP);
-	for (int i = 0; i < 3; i++) {
-		v->edge[i] = wlr_scene_rect_create(v->tree, 0, 0, clear);
-	}
-	v->title = wlr_scene_buffer_create(v->tree, NULL);
-	wlr_scene_node_set_enabled(&v->tree->node, false);
-	wl_list_insert(&S.views, &v->link);
-	wl_list_init(&v->task);
-	return v;
-}
-
-static void on_new_toplevel(struct wl_listener *l, void *data) {
-	(void)l;
-	struct wlr_xdg_toplevel *top = data;
-	struct view *v = new_view();
-	if (!v) {
-		wl_client_post_no_memory(wl_resource_get_client(top->resource));
-		return;
-	}
-	v->top = top;
-	v->content = wlr_scene_xdg_surface_create(v->tree, top->base);
-	top->base->data = v->content;
-
-	listen(&v->map, &top->base->surface->events.map, on_map);
-	listen(&v->unmap, &top->base->surface->events.unmap, on_unmap);
-	listen(&v->commit, &top->base->surface->events.commit, on_commit);
-	listen(&v->destroy, &top->events.destroy, on_view_destroy);
-	listen(&v->move, &top->events.request_move, on_req_move);
-	listen(&v->resize, &top->events.request_resize, on_req_resize);
-	listen(&v->maximize, &top->events.request_maximize, on_req_maximize);
-	listen(&v->minimize, &top->events.request_minimize, on_req_minimize);
-	listen(&v->fs, &top->events.request_fullscreen, on_req_fullscreen);
-	listen(&v->set_title, &top->events.set_title, on_set_title);
-}
-
-static void on_popup_commit(struct wl_listener *l, void *data) {
-	(void)data;
-	struct popup *p = wl_container_of(l, p, commit);
-	if (!p->popup->base->initial_commit) {
-		return;
-	}
-	/* Keep the popup on screen: hand over the screen in window coordinates. */
-	struct wlr_scene_tree *t = p->popup->base->data;
-	struct wlr_scene_node *n = &t->node;
-	while (n && !n->data) {
-		n = n->parent ? &n->parent->node : NULL;
-	}
-	if (n) {
-		struct view *v = wl_container_of((struct owner *)n->data, v, owner);
-		struct wlr_box b = { S.screen.x - v->px - border(v),
-			S.screen.y - v->y - title_h(v), S.screen.width, S.screen.height };
-		wlr_xdg_popup_unconstrain_from_box(p->popup, &b);
-	}
-	wlr_xdg_surface_schedule_configure(p->popup->base);
-}
-
-static void on_popup_destroy(struct wl_listener *l, void *data) {
-	(void)data;
-	struct popup *p = wl_container_of(l, p, destroy);
-	wl_list_remove(&p->commit.link);
-	wl_list_remove(&p->destroy.link);
-	free(p);
-}
-
-static void on_new_popup(struct wl_listener *l, void *data) {
-	(void)l;
-	struct wlr_xdg_popup *popup = data;
-	struct wlr_xdg_surface *parent = popup->parent
-		? wlr_xdg_surface_try_from_wlr_surface(popup->parent) : NULL;
-	if (!parent || !parent->data) {
-		return;
-	}
-	struct popup *p = calloc(1, sizeof(*p));
-	if (!p) {
-		return;
-	}
-	p->popup = popup;
-	popup->base->data = wlr_scene_xdg_surface_create(parent->data,
-		popup->base);
-	listen(&p->commit, &popup->base->surface->events.commit, on_popup_commit);
-	listen(&p->destroy, &popup->events.destroy, on_popup_destroy);
-}
-
-static void on_deco_mode(struct wl_listener *l, void *data) {
-	(void)data;
-	struct view *v = wl_container_of(l, v, deco_mode);
-	if (v->top->base->initialized) {
-		wlr_xdg_toplevel_decoration_v1_set_mode(v->deco,
-			WLR_XDG_TOPLEVEL_DECORATION_V1_MODE_SERVER_SIDE);
-	}
-}
-
-static void on_deco_destroy(struct wl_listener *l, void *data) {
-	(void)data;
-	struct view *v = wl_container_of(l, v, deco_destroy);
-	wl_list_remove(&v->deco_mode.link);
-	wl_list_remove(&v->deco_destroy.link);
-	v->deco = NULL;
-	if (v->mapped) {
-		view_frame(v, true);
-	}
-}
-
-static void on_new_deco(struct wl_listener *l, void *data) {
-	(void)l;
-	struct wlr_xdg_toplevel_decoration_v1 *d = data;
-	struct view *v = view_from_top(d->toplevel);
-	if (!v || v->deco) {
-		return;
-	}
-	v->deco = d;
-	listen(&v->deco_mode, &d->events.request_mode, on_deco_mode);
-	listen(&v->deco_destroy, &d->events.destroy, on_deco_destroy);
-	on_deco_mode(&v->deco_mode, NULL);
-	if (v->mapped) {
-		view_frame(v, true);
-	}
-}
-
-/* ---- X11 programs, through Xwayland ---- */
-
-/* X11 menus and tooltips place themselves and get no frame. */
-static void on_x_map(struct wl_listener *l, void *data) {
-	(void)data;
-	struct view *v = wl_container_of(l, v, map);
-	if (!v->x->override_redirect) {
-		v->owner.kind = K_VIEW;
-		v->maximized = v->x->maximized_horz && v->x->maximized_vert;
-		v->fullscreen = v->x->fullscreen;
-		v->xtree = wlr_scene_subsurface_tree_create(v->content, v->x->surface);
-		view_mapped(v);
-		return;
-	}
-	v->owner.kind = K_XPOPUP;
-	v->xtree = wlr_scene_subsurface_tree_create(S.l_xpop, v->x->surface);
-	if (v->xtree) {
-		v->xtree->node.data = &v->owner;
-		wlr_scene_node_set_position(&v->xtree->node, v->x->x, v->x->y);
-	}
-	if (wlr_xwayland_surface_override_redirect_wants_focus(v->x) &&
-			S.focus && S.focus->x) {
-		keyboard_to(v->x->surface);
-	}
-}
-
-static void on_x_unmap(struct wl_listener *l, void *data) {
-	(void)data;
-	struct view *v = wl_container_of(l, v, unmap);
-	bool had_keys = S.seat->keyboard_state.focused_surface == v->x->surface;
-	if (v->xtree) {
-		wlr_scene_node_destroy(&v->xtree->node);
-		v->xtree = NULL;
-	}
-	if (v->owner.kind == K_VIEW) {
-		view_unmapped(v);
-	} else if (had_keys && S.focus) {
-		keyboard_to(v_surface(S.focus));
-	}
-}
-
-static void on_x_commit(struct wl_listener *l, void *data) {
-	(void)data;
-	struct view *v = wl_container_of(l, v, commit);
-	if (v->mapped) {
-		view_frame(v, false);
-	}
-}
-
-static void on_x_assoc(struct wl_listener *l, void *data) {
-	(void)data;
-	struct view *v = wl_container_of(l, v, x_assoc);
-	listen(&v->map, &v->x->surface->events.map, on_x_map);
-	listen(&v->unmap, &v->x->surface->events.unmap, on_x_unmap);
-	listen(&v->commit, &v->x->surface->events.commit, on_x_commit);
-}
-
-static void on_x_dissoc(struct wl_listener *l, void *data) {
-	(void)data;
-	struct view *v = wl_container_of(l, v, x_dissoc);
-	wl_list_remove(&v->map.link);
-	wl_list_remove(&v->unmap.link);
-	wl_list_remove(&v->commit.link);
-}
-
-static void on_x_configure(struct wl_listener *l, void *data) {
-	struct view *v = wl_container_of(l, v, x_conf);
-	struct wlr_xwayland_surface_configure_event *e = data;
-	if (!v->mapped) {
-		wlr_xwayland_surface_configure(v->x, e->x, e->y, e->width, e->height);
-	} else if (v->maximized || v->fullscreen) {
-		v_resize(v, v->x->width, v->x->height); /* repeat what it has */
-	} else { /* it may pick its size, we keep its place */
-		v_resize(v, e->width, e->height);
-		view_frame(v, false);
-	}
-}
-
-static void on_x_geometry(struct wl_listener *l, void *data) {
-	(void)data;
-	struct view *v = wl_container_of(l, v, x_geo);
-	if (v->owner.kind == K_XPOPUP && v->xtree) {
-		wlr_scene_node_set_position(&v->xtree->node, v->x->x, v->x->y);
-	}
-}
-
-static void on_x_activate(struct wl_listener *l, void *data) {
-	(void)data;
-	struct view *v = wl_container_of(l, v, x_act);
-	if (shown(v)) {
-		focus_view(v, true);
-	}
-}
-
-static void on_x_decorations(struct wl_listener *l, void *data) {
-	(void)data;
-	struct view *v = wl_container_of(l, v, x_deco);
-	if (v->mapped) {
-		view_frame(v, true);
-	}
-}
-
-static void on_x_maximize(struct wl_listener *l, void *data) {
-	(void)data;
-	struct view *v = wl_container_of(l, v, maximize);
-	set_maximized(v, v->x->maximized_horz && v->x->maximized_vert);
-}
-
-static void on_x_fullscreen(struct wl_listener *l, void *data) {
-	(void)data;
-	struct view *v = wl_container_of(l, v, fs);
-	set_fullscreen(v, v->x->fullscreen);
-}
-
-static void on_x_minimize(struct wl_listener *l, void *data) {
-	struct view *v = wl_container_of(l, v, minimize);
-	struct wlr_xwayland_minimize_event *e = data;
-	if (v->mapped && v->minimized != e->minimize) {
-		set_minimized(v, e->minimize);
-	}
-}
-
-static void on_x_resize(struct wl_listener *l, void *data) {
-	struct view *v = wl_container_of(l, v, resize);
-	struct wlr_xwayland_resize_event *e = data;
-	if (v->mapped && S.seat->pointer_state.button_count > 0) {
-		begin_grab(v, M_RESIZE, e->edges);
-	}
-}
-
-static void on_x_destroy(struct wl_listener *l, void *data) {
-	(void)data;
-	struct view *v = wl_container_of(l, v, destroy);
-	struct wl_listener *all[] = { &v->destroy, &v->move, &v->resize,
-		&v->maximize, &v->minimize, &v->fs, &v->set_title, &v->x_assoc,
-		&v->x_dissoc, &v->x_conf, &v->x_act, &v->x_geo, &v->x_deco };
-	for (size_t i = 0; i < sizeof(all) / sizeof(*all); i++) {
-		wl_list_remove(&all[i]->link);
-	}
-	wl_list_remove(&v->link);
-	wlr_scene_node_destroy(&v->tree->node);
-	free(v);
-}
-
-static void on_x_new(struct wl_listener *l, void *data) {
-	(void)l;
-	struct wlr_xwayland_surface *x = data;
-	struct view *v = new_view();
-	if (!v) {
-		return;
-	}
-	v->x = x;
-	v->content = wlr_scene_tree_create(v->tree);
-	listen(&v->x_assoc, &x->events.associate, on_x_assoc);
-	listen(&v->x_dissoc, &x->events.dissociate, on_x_dissoc);
-	listen(&v->x_conf, &x->events.request_configure, on_x_configure);
-	listen(&v->x_act, &x->events.request_activate, on_x_activate);
-	listen(&v->x_geo, &x->events.set_geometry, on_x_geometry);
-	listen(&v->x_deco, &x->events.set_decorations, on_x_decorations);
-	listen(&v->destroy, &x->events.destroy, on_x_destroy);
-	listen(&v->move, &x->events.request_move, on_req_move);
-	listen(&v->resize, &x->events.request_resize, on_x_resize);
-	listen(&v->maximize, &x->events.request_maximize, on_x_maximize);
-	listen(&v->minimize, &x->events.request_minimize, on_x_minimize);
-	listen(&v->fs, &x->events.request_fullscreen, on_x_fullscreen);
-	listen(&v->set_title, &x->events.set_title, on_set_title);
-}
-
-static void on_x_ready(struct wl_listener *l, void *data) {
-	(void)l;
-	(void)data;
-	wlr_xwayland_set_seat(S.xw, S.seat);
-	struct wlr_xcursor *c =
-		wlr_xcursor_manager_get_xcursor(S.xcursor, "default", 1);
-	if (c) {
-		struct wlr_xcursor_image *i = c->images[0];
-		wlr_xwayland_set_cursor(S.xw, i->buffer, i->width * 4, i->width,
-			i->height, i->hotspot_x, i->hotspot_y);
-	}
-	struct wlr_box a = work_area();
-	wlr_xwayland_set_workareas(S.xw, &a, 1);
 }
 
 /* ---- menus ---- */
 
 static void draw_menu(struct menu *m) {
 	int h = m->rows * MENU_ROW + 2;
-	cairo_t *cr = paint_begin(m->w, h, S.scale);
+	cairo_t *cr = paint_begin(m->w, h);
 	set_col(cr, COL_LINE);
 	cairo_paint(cr);
 	set_col(cr, COL_MENU);
@@ -1270,64 +1061,80 @@ static void draw_menu(struct menu *m) {
 			cairo_fill(cr);
 		}
 	}
-	paint_end(cr, m->node, m->w, h);
+	paint_end(cr, m->win);
+}
+
+static Window plain_window(int x, int y, int w, int h, long events) {
+	XSetWindowAttributes at = { .override_redirect = True,
+		.background_pixel = pixel(COL_MENU), .event_mask = events };
+	return XCreateWindow(S.dpy, S.root, x, y, w, h, 0, CopyFromParent,
+		InputOutput, CopyFromParent,
+		CWOverrideRedirect | CWBackPixel | CWEventMask, &at);
 }
 
 static void place_menu(struct menu *m, int x, int y) {
-	struct wlr_box a = work_area();
+	struct box a = work_area();
 	m->w = 150;
 	for (int i = 0; i < m->n; i++) {
 		int w = text_width(m->items[i].label, false) + 40;
 		m->w = w > m->w ? w : m->w;
 	}
 	m->w = m->w > 340 ? 340 : m->w;
-	int fit = (a.height - 2) / MENU_ROW;
+	int fit = (a.h - 2) / MENU_ROW;
 	fit = fit < 1 ? 1 : fit;
 	m->rows = m->n < fit ? m->n : fit;
 	int h = m->rows * MENU_ROW + 2;
-	if (y + h > a.y + a.height) {
-		y = a.y + a.height - h;
-	}
-	if (x + m->w > a.x + a.width) {
-		x = a.x + a.width - m->w;
-	}
+	y = y + h > a.y + a.h ? a.y + a.h - h : y;
+	x = x + m->w > a.x + a.w ? a.x + a.w - m->w : x;
 	m->x = x;
 	m->y = y;
 	m->scroll = 0;
 	m->hover = -1;
-	m->node = wlr_scene_buffer_create(S.l_menu, NULL);
-	m->node->node.data = &S.own_menu;
-	wlr_scene_node_set_position(&m->node->node, x, y);
+	m->win = plain_window(x, y, m->w, h, 0);
 	draw_menu(m);
+	XMapRaised(S.dpy, m->win);
 }
 
 static void close_sub(void) {
 	if (S.menus[1]) { /* owned by its parent item */
-		wlr_scene_node_destroy(&S.menus[1]->node->node);
-		S.menus[1]->node = NULL;
+		XDestroyWindow(S.dpy, S.menus[1]->win);
 		S.menus[1] = NULL;
 	}
 }
 
-static void close_menu(void) {
-	if (S.menu_open < 0) {
-		return;
+static void drop_menu(void) {
+	if (S.menu_open >= 0) {
+		close_sub();
+		XDestroyWindow(S.dpy, S.menus[0]->win);
+		menu_free(S.menus[0]);
+		S.menus[0] = NULL;
+		S.menu_open = -1;
+		redraw_panels();
 	}
-	close_sub();
-	wlr_scene_node_destroy(&S.menus[0]->node->node);
-	menu_free(S.menus[0]);
-	S.menus[0] = NULL;
-	S.menu_open = -1;
-	redraw_panels();
+}
+
+static void close_menu(void) {
+	if (S.menu_open >= 0) {
+		drop_menu();
+		XUngrabPointer(S.dpy, CurrentTime);
+		XUngrabKeyboard(S.dpy, CurrentTime);
+	}
 }
 
 static void open_menu(int which) {
-	close_menu();
-	S.menus[0] = menu_build(which, S.nested);
+	drop_menu();
+	/* While a menu is open, every click and key comes here. */
+	if (XGrabPointer(S.dpy, S.root, False, ButtonPressMask | PointerMotionMask,
+			GrabModeAsync, GrabModeAsync, None, S.cur[0], CurrentTime)
+			!= GrabSuccess ||
+			XGrabKeyboard(S.dpy, S.root, False, GrabModeAsync, GrabModeAsync,
+			CurrentTime) != GrabSuccess) {
+		XUngrabPointer(S.dpy, CurrentTime);
+		return;
+	}
+	S.menus[0] = menu_build(which, S.no_power);
 	S.menu_open = which;
-	place_menu(S.menus[0], S.screen.x + S.menu_x[which],
-		S.screen.y + PANEL_H);
-	wlr_seat_pointer_clear_focus(S.seat);
+	place_menu(S.menus[0], S.screen.x + S.menu_x[which], S.screen.y + PANEL_H);
 	redraw_panels();
 }
 
@@ -1337,7 +1144,6 @@ static void menu_hover(int level, int i) {
 		return;
 	}
 	m->hover = i;
-	/* keep keyboard selection visible */
 	if (i >= 0 && i < m->scroll) {
 		m->scroll = i;
 	} else if (i >= m->scroll + m->rows) {
@@ -1364,35 +1170,30 @@ static void menu_activate(int level) {
 	char *cmd = it->cmd ? strdup(it->cmd) : NULL;
 	close_menu();
 	if (act == ACT_LOGOUT) {
-		wl_display_terminate(S.dpy);
+		S.quit = true;
 	} else if (act == ACT_SPAWN || act == ACT_SPAWN_TERM) {
 		spawn(cmd, act == ACT_SPAWN_TERM);
 	}
 	free(cmd);
 }
 
-/* Returns the menu level under the pointer, or -1; sets the row. */
-static int menu_at(int *row) {
+/* Returns the menu level at a place, or -1; sets the row. */
+static int menu_at(int x, int y, int *row) {
 	for (int k = 1; k >= 0; k--) {
 		struct menu *m = S.menus[k];
-		if (!m) {
-			continue;
-		}
-		int dx = (int)S.cursor->x - m->x, dy = (int)S.cursor->y - m->y - 1;
-		if (dx >= 0 && dx < m->w && dy >= 0 && dy < m->rows * MENU_ROW) {
-			*row = dy / MENU_ROW + m->scroll;
+		if (m && x >= m->x && x < m->x + m->w && y > m->y &&
+				y <= m->y + m->rows * MENU_ROW) {
+			*row = (y - m->y - 1) / MENU_ROW + m->scroll;
 			return k;
 		}
 	}
 	return -1;
 }
 
-static int top_menu_at(void) {
-	double x = S.cursor->x - S.screen.x, y = S.cursor->y - S.screen.y;
-	if (y < 0 || y >= PANEL_H) {
-		return -1;
-	}
-	for (int i = 0; i < MENU_COUNT; i++) {
+static int top_menu_at(int x, int y) {
+	x -= S.screen.x;
+	y -= S.screen.y;
+	for (int i = 0; i < MENU_COUNT && y >= 0 && y < PANEL_H; i++) {
 		if (x >= S.menu_x[i] && x < S.menu_x[i + 1]) {
 			return i;
 		}
@@ -1400,8 +1201,8 @@ static int top_menu_at(void) {
 	return -1;
 }
 
-static void menu_motion(void) {
-	int row, level = menu_at(&row), t = top_menu_at();
+static void menu_motion(int x, int y) {
+	int row, level = menu_at(x, y, &row), t = top_menu_at(x, y);
 	if (level >= 0) {
 		menu_hover(level, row);
 	} else if (t >= 0 && t != S.menu_open) {
@@ -1409,35 +1210,54 @@ static void menu_motion(void) {
 	}
 }
 
-static void menu_key(xkb_keysym_t sym) {
+static void menu_button(int button, int x, int y) {
+	int row, level = menu_at(x, y, &row);
+	if (button == Button4 || button == Button5) {
+		if (level >= 0) {
+			struct menu *m = S.menus[level];
+			int s = m->scroll + (button == Button5 ? 1 : -1);
+			if (s >= 0 && s + m->rows <= m->n) {
+				m->scroll = s;
+				draw_menu(m);
+			}
+		}
+	} else if (level >= 0) {
+		menu_hover(level, row);
+		menu_activate(level);
+	} else {
+		close_menu();
+	}
+}
+
+static void menu_key(KeySym sym) {
 	int level = S.menus[1] && S.menus[1]->hover >= 0;
 	struct menu *m = S.menus[level];
 	switch (sym) {
-	case XKB_KEY_Escape:
+	case XK_Escape:
 		close_menu();
 		break;
-	case XKB_KEY_Down:
+	case XK_Down:
 		menu_hover(level, m->hover + 1 < m->n ? m->hover + 1 : 0);
 		break;
-	case XKB_KEY_Up:
+	case XK_Up:
 		menu_hover(level, m->hover > 0 ? m->hover - 1 : m->n - 1);
 		break;
-	case XKB_KEY_Right:
+	case XK_Right:
 		if (!level && S.menus[1]) {
 			menu_hover(1, 0);
 		} else {
 			open_menu((S.menu_open + 1) % MENU_COUNT);
 		}
 		break;
-	case XKB_KEY_Left:
+	case XK_Left:
 		if (level) {
 			menu_hover(1, -1);
 		} else {
 			open_menu((S.menu_open + MENU_COUNT - 1) % MENU_COUNT);
 		}
 		break;
-	case XKB_KEY_Return:
-	case XKB_KEY_KP_Enter:
+	case XK_Return:
+	case XK_KP_Enter:
 		if (!level && S.menus[1]) {
 			menu_hover(1, 0);
 		} else {
@@ -1449,788 +1269,565 @@ static void menu_key(xkb_keysym_t sym) {
 	}
 }
 
-/* ---- pointer ---- */
+/* ---- keyboard ---- */
 
-static struct owner *owner_at(struct wlr_surface **surface, double *sx,
-		double *sy) {
-	*surface = NULL;
-	struct wlr_scene_node *n = wlr_scene_node_at(&S.scene->tree.node,
-		S.cursor->x, S.cursor->y, sx, sy);
-	if (!n) {
-		return NULL;
-	}
-	if (n->type == WLR_SCENE_NODE_BUFFER) {
-		struct wlr_scene_surface *ss = wlr_scene_surface_try_from_buffer(
-			wlr_scene_buffer_from_node(n));
-		*surface = ss ? ss->surface : NULL;
-	}
-	while (n && !n->data) {
-		n = n->parent ? &n->parent->node : NULL;
-	}
-	return n ? n->data : NULL;
-}
+static const struct { unsigned mod; KeySym sym; } keys[] = {
+	{ ControlMask | ALT, XK_t }, { ControlMask | ALT, XK_Left },
+	{ ControlMask | ALT, XK_Right }, { ControlMask | ALT | ShiftMask, XK_Left },
+	{ ControlMask | ALT | ShiftMask, XK_Right }, { SUPER, XK_d },
+	{ ALT, XK_Tab }, { ALT | ShiftMask, XK_Tab }, { ALT, XK_F1 },
+	{ ALT, XK_F4 }, { ALT, XK_F10 },
+};
 
-static uint32_t edges_at(struct view *v) {
-	struct wlr_box geo = v_geo(v), *g = &geo;
-	double x = S.cursor->x - v->px, y = S.cursor->y - v->y;
-	int w = g->width + 2, h = g->height + TITLE_H + 1, c = 14;
-	bool on_edge = x < 1 || y < 1 || x >= w - 1 || y >= h - 1;
-	if (!on_edge || v->maximized) {
-		return 0;
+static void grab_keys(void) {
+	XModifierKeymap *mm = XGetModifierMapping(S.dpy);
+	KeyCode nl = XKeysymToKeycode(S.dpy, XK_Num_Lock);
+	S.numlock = 0;
+	for (int i = 0; nl && i < 8 * mm->max_keypermod; i++) {
+		if (mm->modifiermap[i] == nl) {
+			S.numlock = 1u << (i / mm->max_keypermod);
+		}
 	}
-	uint32_t e = 0;
-	e |= x < c ? WLR_EDGE_LEFT : x >= w - c ? WLR_EDGE_RIGHT : 0;
-	e |= y < c ? WLR_EDGE_TOP : y >= h - c ? WLR_EDGE_BOTTOM : 0;
-	return e;
-}
-
-static const char *edge_cursor(uint32_t e) {
-	switch (e) {
-	case WLR_EDGE_TOP: return "n-resize";
-	case WLR_EDGE_BOTTOM: return "s-resize";
-	case WLR_EDGE_LEFT: return "w-resize";
-	case WLR_EDGE_RIGHT: return "e-resize";
-	case WLR_EDGE_TOP | WLR_EDGE_LEFT: return "nw-resize";
-	case WLR_EDGE_TOP | WLR_EDGE_RIGHT: return "ne-resize";
-	case WLR_EDGE_BOTTOM | WLR_EDGE_LEFT: return "sw-resize";
-	case WLR_EDGE_BOTTOM | WLR_EDGE_RIGHT: return "se-resize";
-	default: return "default";
+	XFreeModifiermap(mm);
+	unsigned locks[] = { 0, LockMask, S.numlock, S.numlock | LockMask };
+	XUngrabKey(S.dpy, AnyKey, AnyModifier, S.root);
+	for (size_t i = 0; i < sizeof(keys) / sizeof(*keys); i++) {
+		KeyCode kc = XKeysymToKeycode(S.dpy, keys[i].sym);
+		for (int k = 0; kc && k < 4; k++) {
+			XGrabKey(S.dpy, kc, keys[i].mod | locks[k], S.root, False,
+				GrabModeAsync, GrabModeAsync);
+		}
 	}
 }
 
-static void process_motion(uint32_t time) {
-	wlr_scene_node_set_position(&S.l_drag->node, (int)S.cursor->x,
-		(int)S.cursor->y);
-	if (S.mode != M_PASS) {
-		grab_motion();
-		return;
+static void cycle_windows(bool back) {
+	struct client *c = S.cycling ? S.cycling : S.focus;
+	int i = -1;
+	for (int k = 0; k < S.n; k++) {
+		i = S.mru[k] == c ? k : i;
 	}
+	if (!S.cycling) { /* hold the keyboard to see Alt being let go */
+		XGrabKeyboard(S.dpy, S.root, False, GrabModeAsync, GrabModeAsync,
+			CurrentTime);
+	}
+	for (int k = 0; k < S.n; k++) {
+		i = back ? (i <= 0 ? S.n - 1 : i - 1) : (i + 1) % S.n;
+		if (shown(S.mru[i])) {
+			S.cycling = S.mru[i];
+			focus_client(S.cycling, false);
+			return;
+		}
+	}
+	if (!S.cycling) {
+		XUngrabKeyboard(S.dpy, CurrentTime);
+	}
+}
+
+static void on_key(XKeyEvent *e) {
+	KeySym sym = XkbKeycodeToKeysym(S.dpy, e->keycode, 0, 0);
+	unsigned mod = e->state & MODS;
+	S.now = e->time;
 	if (S.menu_open >= 0) {
-		wlr_cursor_set_xcursor(S.cursor, S.xcursor, "default");
-		menu_motion();
+		menu_key(sym);
 		return;
 	}
-	/* A held button keeps talking to the surface it was pressed on. */
-	if (S.seat->pointer_state.button_count > 0 && !S.seat->drag &&
-			S.seat->pointer_state.focused_surface) {
-		wlr_seat_pointer_notify_motion(S.seat, time, S.cursor->x - S.hold_x,
-			S.cursor->y - S.hold_y);
-		return;
+	if (mod == (ControlMask | ALT) || mod == (ControlMask | ALT | ShiftMask)) {
+		int n = S.ws + (sym == XK_Right ? 1 : -1);
+		if (sym == XK_t) {
+			spawn(NULL, true);
+		} else if (sym == XK_Left || sym == XK_Right) {
+			if (mod & ShiftMask) {
+				send_to_workspace(S.focus, n);
+			} else {
+				set_workspace(n);
+			}
+		}
+	} else if (mod == SUPER && sym == XK_d) {
+		show_desktop();
+	} else if (mod & ALT) {
+		if (sym == XK_Tab) {
+			cycle_windows(mod & ShiftMask);
+		} else if (sym == XK_F1) {
+			open_menu(MENU_APPS);
+		} else if (sym == XK_F4 && S.focus) {
+			close_client(S.focus);
+		} else if (sym == XK_F10 && S.focus) {
+			set_maximized(S.focus, !S.focus->maximized);
+		}
 	}
-	double sx, sy;
-	struct wlr_surface *surface;
-	struct owner *o = owner_at(&surface, &sx, &sy);
-	if (surface) {
-		wlr_seat_pointer_notify_enter(S.seat, surface, sx, sy);
-		wlr_seat_pointer_notify_motion(S.seat, time, sx, sy);
-		return;
-	}
-	const char *name = "default";
-	if (o && o->kind == K_VIEW) {
-		struct view *v = wl_container_of(o, v, owner);
-		name = edge_cursor(edges_at(v));
-	}
-	wlr_cursor_set_xcursor(S.cursor, S.xcursor, name);
-	wlr_seat_pointer_clear_focus(S.seat);
 }
 
-static void frame_press(struct view *v, struct wlr_pointer_button_event *e) {
-	uint32_t edges = edges_at(v);
-	int x = (int)S.cursor->x - v->px;
-	if (e->button != BTN_LEFT) {
+static void on_key_release(XKeyEvent *e) {
+	KeySym sym = XkbKeycodeToKeysym(S.dpy, e->keycode, 0, 0);
+	if (S.cycling && (sym == XK_Alt_L || sym == XK_Alt_R || sym == XK_Meta_L)) {
+		struct client *c = S.cycling;
+		S.cycling = NULL;
+		XUngrabKeyboard(S.dpy, CurrentTime);
+		focus_client(c, true);
+	}
+}
+
+/* ---- mouse ---- */
+
+static void title_press(struct client *c, XButtonEvent *e) {
+	int x = e->x_root - c->g.x;
+	int edges = edges_at(c, e->x_root, e->y_root);
+	if (e->button != Button1) {
 		return;
 	}
 	if (edges) {
-		begin_grab(v, M_RESIZE, edges);
+		begin_grab(c, M_RESIZE, edges, e->x_root, e->y_root);
 	} else if (x >= 5 && x < 5 + 3 * 19) {
 		int b = (x - 5) / 19;
 		if (b == 0) {
-			v_close(v);
+			close_client(c);
 		} else if (b == 1) {
-			set_minimized(v, true);
+			set_minimized(c, true);
 		} else {
-			set_maximized(v, !v->maximized);
+			set_maximized(c, !c->maximized);
 		}
-	} else if (S.click_view == v && e->time_msec - S.click_ms < 400) {
-		S.click_view = NULL;
-		set_maximized(v, !v->maximized);
+	} else if (S.click_c == c && e->time - S.click < 400) {
+		S.click_c = NULL;
+		set_maximized(c, !c->maximized);
 	} else {
-		S.click_view = v;
-		S.click_ms = e->time_msec;
-		begin_grab(v, M_MOVE, 0);
+		S.click_c = c;
+		S.click = e->time;
+		begin_grab(c, M_MOVE, 0, e->x_root, e->y_root);
 	}
 }
 
-static void bottom_press(void) {
-	int x = (int)S.cursor->x - S.screen.x;
+static void bottom_press(int x) {
 	if (x < S.task_x) {
 		show_desktop();
 	} else if (x >= S.ws_x) {
 		set_workspace((x - S.ws_x) / WS_W);
 	} else if (S.task_w && (x - S.task_x) / S.task_w < S.ntasks) {
-		struct view *v = S.task_view[(x - S.task_x) / S.task_w];
-		/* The list can be one loop turn old; make sure it still exists. */
-		struct view *it;
-		wl_list_for_each(it, &S.tasks, task) {
-			if (it == v) {
-				set_minimized(v, v == S.focus && !v->minimized);
-				return;
-			}
-		}
+		struct client *c = S.shown_task[(x - S.task_x) / S.task_w];
+		set_minimized(c, c == S.focus && !c->minimized);
 	}
 }
 
-static uint32_t kb_mods(void) {
-	struct wlr_keyboard *kb = wlr_seat_get_keyboard(S.seat);
-	return kb ? wlr_keyboard_get_modifiers(kb) : 0;
-}
-
-static void on_button(struct wl_listener *l, void *data) {
-	(void)l;
-	struct wlr_pointer_button_event *e = data;
-	if (e->state == WL_POINTER_BUTTON_STATE_RELEASED) {
-		if (S.mode != M_PASS) {
-			end_grab();
-		}
-		/* The seat ignores releases of buttons it never saw pressed. */
-		wlr_seat_pointer_notify_button(S.seat, e->time_msec, e->button,
-			e->state);
-		process_motion(e->time_msec);
-		return;
-	}
+static void on_button(XButtonEvent *e) {
+	S.now = e->time;
 	if (S.menu_open >= 0) {
-		int row, level = menu_at(&row);
-		if (level >= 0) {
-			menu_hover(level, row);
-			menu_activate(level);
-		} else {
-			close_menu();
-		}
+		menu_button(e->button, e->x_root, e->y_root);
 		return;
 	}
-	double sx, sy;
-	struct wlr_surface *surface;
-	struct owner *o = owner_at(&surface, &sx, &sy);
-	if (!o) {
-		return;
-	}
-	if (o->kind == K_TOP) {
-		int t = top_menu_at();
-		if (t >= 0) {
+	if (e->window == S.top) {
+		int t = top_menu_at(e->x_root, e->y_root);
+		if (t >= 0 && e->button == Button1) {
+			/* the button press holds the mouse; let go so the menu can */
+			XUngrabPointer(S.dpy, CurrentTime);
 			open_menu(t);
 		}
-	} else if (o->kind == K_BOTTOM) {
-		bottom_press();
-	} else if (o->kind == K_XPOPUP) {
-		S.hold_x = S.cursor->x - sx;
-		S.hold_y = S.cursor->y - sy;
-		wlr_seat_pointer_notify_button(S.seat, e->time_msec, e->button,
-			e->state);
-	} else if (o->kind == K_VIEW) {
-		struct view *v = wl_container_of(o, v, owner);
-		focus_view(v, true);
-		if ((kb_mods() & (WLR_MODIFIER_ALT | WLR_MODIFIER_LOGO)) &&
-				(e->button == BTN_LEFT || e->button == BTN_RIGHT)) {
-			struct wlr_box geo = v_geo(v), *g = &geo;
-			uint32_t edges =
-				(S.cursor->x < v->px + g->width / 2 ? WLR_EDGE_LEFT
-					: WLR_EDGE_RIGHT) |
-				(S.cursor->y < v->y + g->height / 2 ? WLR_EDGE_TOP
-					: WLR_EDGE_BOTTOM);
-			begin_grab(v, e->button == BTN_LEFT ? M_MOVE : M_RESIZE, edges);
-		} else if (surface) {
-			S.hold_x = S.cursor->x - sx;
-			S.hold_y = S.cursor->y - sy;
-			wlr_seat_pointer_notify_button(S.seat, e->time_msec, e->button,
-				e->state);
-		} else {
-			frame_press(v, e);
-		}
+		return;
 	}
-}
-
-static void on_motion(struct wl_listener *l, void *data) {
-	(void)l;
-	struct wlr_pointer_motion_event *e = data;
-	wlr_cursor_move(S.cursor, &e->pointer->base, e->delta_x, e->delta_y);
-	process_motion(e->time_msec);
-}
-static void on_motion_abs(struct wl_listener *l, void *data) {
-	(void)l;
-	struct wlr_pointer_motion_absolute_event *e = data;
-	wlr_cursor_warp_absolute(S.cursor, &e->pointer->base, e->x, e->y);
-	process_motion(e->time_msec);
-}
-static void on_axis(struct wl_listener *l, void *data) {
-	(void)l;
-	struct wlr_pointer_axis_event *e = data;
-	if (S.menu_open >= 0) {
-		int row, level = menu_at(&row);
-		if (level >= 0 && e->delta != 0) {
-			struct menu *m = S.menus[level];
-			int s = m->scroll + (e->delta > 0 ? 1 : -1);
-			if (s >= 0 && s + m->rows <= m->n) {
-				m->scroll = s;
-				draw_menu(m);
-				menu_motion();
-			}
+	if (e->window == S.bottom) {
+		if (e->button == Button1) {
+			bottom_press(e->x);
 		}
 		return;
 	}
-	wlr_seat_pointer_notify_axis(S.seat, e->time_msec, e->orientation,
-		e->delta, e->delta_discrete, e->source, e->relative_direction);
-}
-static void on_cursor_frame(struct wl_listener *l, void *data) {
-	(void)l;
-	(void)data;
-	wlr_seat_pointer_notify_frame(S.seat);
-}
-
-/* ---- keyboard ---- */
-
-static void cycle_windows(bool back) {
-	struct view *v = S.cycling ? S.cycling : S.focus;
-	struct wl_list *p = v ? &v->link : &S.views;
-	int n = wl_list_length(&S.views) + 1;
-	while (n--) {
-		p = back ? p->prev : p->next;
-		if (p == &S.views) {
-			continue;
-		}
-		struct view *c = wl_container_of(p, c, link);
-		if (shown(c)) {
-			S.cycling = c;
-			focus_view(c, false);
-			return;
-		}
+	struct client *c = find(e->window);
+	if (!c) {
+		return;
+	}
+	if (c != S.focus || S.mru[0] != c) {
+		focus_client(c, true);
+	}
+	if (e->window != c->win) {
+		title_press(c, e);
+		return;
+	}
+	if ((e->state & (ALT | SUPER)) &&
+			(e->button == Button1 || e->button == Button3)) {
+		XAllowEvents(S.dpy, AsyncPointer, e->time);
+		int edges = (e->x_root < c->g.x + c->g.w / 2 ? LEFT : RIGHT) |
+			(e->y_root < c->g.y + c->g.h / 2 ? TOP : BOTTOM);
+		begin_grab(c, e->button == Button1 ? M_MOVE : M_RESIZE, edges,
+			e->x_root, e->y_root);
+	} else { /* focus was all we wanted; the program gets the click too */
+		XAllowEvents(S.dpy, ReplayPointer, e->time);
 	}
 }
 
-static bool binding(uint32_t mods, xkb_keysym_t sym) {
-	bool alt = mods & WLR_MODIFIER_ALT, ctrl = mods & WLR_MODIFIER_CTRL;
-	bool logo = mods & WLR_MODIFIER_LOGO, shift = mods & WLR_MODIFIER_SHIFT;
-
-	if (sym >= XKB_KEY_XF86Switch_VT_1 && sym <= XKB_KEY_XF86Switch_VT_12) {
-		if (S.session) {
-			wlr_session_change_vt(S.session,
-				sym - XKB_KEY_XF86Switch_VT_1 + 1);
-		}
-		return true;
+static void on_motion(XMotionEvent *e) {
+	XEvent next; /* only the newest position matters */
+	while (XCheckTypedEvent(S.dpy, MotionNotify, &next)) {
+		*e = next.xmotion;
 	}
-	if (ctrl && alt) {
-		switch (sym) {
-		case XKB_KEY_t:
-		case XKB_KEY_T:
-			spawn(NULL, true);
-			return true;
-		case XKB_KEY_Left:
-		case XKB_KEY_Right: {
-			int n = S.ws + (sym == XKB_KEY_Right ? 1 : -1);
-			if (shift) {
-				send_to_workspace(S.focus, n);
-			} else {
-				set_workspace(n);
-			}
-			return true;
-		}
-		default:
-			return false;
-		}
-	}
-	if (logo && (sym == XKB_KEY_d || sym == XKB_KEY_D)) {
-		show_desktop();
-		return true;
-	}
-	if (!alt) {
-		return false;
-	}
-	switch (sym) {
-	case XKB_KEY_Tab:
-	case XKB_KEY_ISO_Left_Tab:
-		cycle_windows(shift);
-		return true;
-	case XKB_KEY_F1:
-		open_menu(MENU_APPS);
-		return true;
-	case XKB_KEY_F4:
-		if (S.focus) {
-			v_close(S.focus);
-		}
-		return true;
-	case XKB_KEY_F10:
-		if (S.focus) {
-			set_maximized(S.focus, !S.focus->maximized);
-		}
-		return true;
-	default:
-		return false;
-	}
-}
-
-static void on_key(struct wl_listener *l, void *data) {
-	struct keyboard *k = wl_container_of(l, k, key);
-	struct wlr_keyboard_key_event *e = data;
-	bool handled = false;
-	if (e->state == WL_KEYBOARD_KEY_STATE_PRESSED) {
-		const xkb_keysym_t *syms;
-		int n = xkb_state_key_get_syms(k->wlr->xkb_state, e->keycode + 8,
-			&syms);
-		uint32_t mods = wlr_keyboard_get_modifiers(k->wlr);
-		for (int i = 0; i < n; i++) {
-			if (S.menu_open >= 0) {
-				menu_key(syms[i]);
-				handled = true;
-			} else {
-				handled |= binding(mods, syms[i]);
-			}
-		}
-	}
-	if (!handled) {
-		wlr_seat_set_keyboard(S.seat, k->wlr);
-		wlr_seat_keyboard_notify_key(S.seat, e->time_msec, e->keycode,
-			e->state);
-	}
-}
-
-static void on_mods(struct wl_listener *l, void *data) {
-	(void)data;
-	struct keyboard *k = wl_container_of(l, k, mods);
-	wlr_seat_set_keyboard(S.seat, k->wlr);
-	wlr_seat_keyboard_notify_modifiers(S.seat, &k->wlr->modifiers);
-	if (S.cycling &&
-			!(wlr_keyboard_get_modifiers(k->wlr) & WLR_MODIFIER_ALT)) {
-		struct view *v = S.cycling;
-		S.cycling = NULL;
-		focus_view(v, true);
-	}
-}
-
-static void on_kb_destroy(struct wl_listener *l, void *data) {
-	(void)data;
-	struct keyboard *k = wl_container_of(l, k, destroy);
-	wl_list_remove(&k->mods.link);
-	wl_list_remove(&k->key.link);
-	wl_list_remove(&k->destroy.link);
-	wl_list_remove(&k->link);
-	free(k);
-}
-
-static void on_new_input(struct wl_listener *l, void *data) {
-	(void)l;
-	struct wlr_input_device *dev = data;
-	if (dev->type == WLR_INPUT_DEVICE_POINTER) {
-		wlr_cursor_attach_input_device(S.cursor, dev);
-	} else if (dev->type == WLR_INPUT_DEVICE_KEYBOARD) {
-		struct keyboard *k = calloc(1, sizeof(*k));
-		if (!k) {
-			return;
-		}
-		k->wlr = wlr_keyboard_from_input_device(dev);
-		/* Layout comes from XKB_DEFAULT_LAYOUT and friends. */
-		struct xkb_context *ctx = xkb_context_new(XKB_CONTEXT_NO_FLAGS);
-		struct xkb_keymap *map = ctx ? xkb_keymap_new_from_names(ctx, NULL,
-			XKB_KEYMAP_COMPILE_NO_FLAGS) : NULL;
-		if (map) {
-			wlr_keyboard_set_keymap(k->wlr, map);
-			xkb_keymap_unref(map);
-		} else {
-			wlr_log(WLR_ERROR, "could not load the keyboard layout");
-		}
-		if (ctx) {
-			xkb_context_unref(ctx);
-		}
-		wlr_keyboard_set_repeat_info(k->wlr, 25, 500);
-		listen(&k->mods, &k->wlr->events.modifiers, on_mods);
-		listen(&k->key, &k->wlr->events.key, on_key);
-		listen(&k->destroy, &dev->events.destroy, on_kb_destroy);
-		wlr_seat_set_keyboard(S.seat, k->wlr);
-		wl_list_insert(&S.keyboards, &k->link);
-	}
-	uint32_t caps = WL_SEAT_CAPABILITY_POINTER;
-	if (!wl_list_empty(&S.keyboards)) {
-		caps |= WL_SEAT_CAPABILITY_KEYBOARD;
-	}
-	wlr_seat_set_capabilities(S.seat, caps);
-}
-
-/* ---- seat requests ---- */
-
-static void on_set_cursor(struct wl_listener *l, void *data) {
-	(void)l;
-	struct wlr_seat_pointer_request_set_cursor_event *e = data;
-	if (S.seat->pointer_state.focused_client == e->seat_client &&
-			S.mode == M_PASS) {
-		wlr_cursor_set_surface(S.cursor, e->surface, e->hotspot_x,
-			e->hotspot_y);
-	}
-}
-static void on_set_selection(struct wl_listener *l, void *data) {
-	(void)l;
-	struct wlr_seat_request_set_selection_event *e = data;
-	wlr_seat_set_selection(S.seat, e->source, e->serial);
-}
-static void on_set_primary(struct wl_listener *l, void *data) {
-	(void)l;
-	struct wlr_seat_request_set_primary_selection_event *e = data;
-	wlr_seat_set_primary_selection(S.seat, e->source, e->serial);
-}
-static void on_request_drag(struct wl_listener *l, void *data) {
-	(void)l;
-	struct wlr_seat_request_start_drag_event *e = data;
-	if (wlr_seat_validate_pointer_grab_serial(S.seat, e->origin, e->serial)) {
-		wlr_seat_start_pointer_drag(S.seat, e->drag, e->serial);
+	if (S.mode != M_NONE && S.grab) {
+		grab_motion(e->x_root, e->y_root);
+	} else if (S.menu_open >= 0) {
+		menu_motion(e->x_root, e->y_root);
 	} else {
-		wlr_data_source_destroy(e->drag->source);
-	}
-}
-static void on_start_drag(struct wl_listener *l, void *data) {
-	(void)l;
-	struct wlr_drag *drag = data;
-	if (drag->icon) {
-		wlr_scene_drag_icon_create(S.l_drag, drag->icon);
+		struct client *c = find(e->window);
+		if (c && e->window == c->grip) {
+			XDefineCursor(S.dpy, c->grip,
+				S.cur[edges_at(c, e->x_root, e->y_root)]);
+		}
 	}
 }
 
-/* ---- wallpaper ---- */
+/* ---- requests from programs ---- */
+
+static void on_configure_request(XConfigureRequestEvent *e) {
+	struct client *c = find(e->window);
+	if (!c) {
+		XWindowChanges wc = { e->x, e->y, e->width, e->height, e->border_width,
+			e->above, e->detail };
+		XConfigureWindow(S.dpy, e->window, e->value_mask, &wc);
+		return;
+	}
+	if (c->maximized || c->fullscreen || !(e->value_mask & (CWWidth | CWHeight))) {
+		tell_place(c); /* we keep its place */
+		return;
+	}
+	c->g.w = e->value_mask & CWWidth && e->width > 0 ? e->width : c->g.w;
+	c->g.h = e->value_mask & CWHeight && e->height > 0 ? e->height : c->g.h;
+	layout(c);
+}
+
+static void on_message(XClientMessageEvent *e) {
+	struct client *c = find(e->window);
+	Atom t = e->message_type;
+	long *l = e->data.l;
+	if (t == S.a[NET_DESKTOP]) {
+		set_workspace((int)l[0]);
+	} else if (!c) {
+		return;
+	} else if (t == S.a[NET_ACTIVE]) {
+		set_workspace(c->ws);
+		set_minimized(c, false);
+	} else if (t == S.a[NET_CLOSE]) {
+		close_client(c);
+	} else if (t == S.a[WM_CHANGE_STATE] && l[0] == IconicState) {
+		set_minimized(c, true);
+	} else if (t == S.a[NET_WM_DESKTOP] && l[0] >= 0 && l[0] < NWS) {
+		c->ws = (int)l[0];
+		view_show(c);
+		publish_state(c);
+		focus_next_best();
+		redraw_panels();
+	} else if (t == S.a[NET_STATE]) { /* l[0]: 0 off, 1 on, 2 toggle */
+		for (int i = 1; i <= 2; i++) {
+			if ((Atom)l[i] == S.a[NET_FULLSCREEN]) {
+				set_fullscreen(c, l[0] == 2 ? !c->fullscreen : l[0] == 1);
+			} else if ((Atom)l[i] == S.a[NET_MAX_H]) {
+				set_maximized(c, l[0] == 2 ? !c->maximized : l[0] == 1);
+			}
+		}
+	} else if (t == S.a[NET_MOVERESIZE]) {
+		static const int dir[] = { TOP | LEFT, TOP, TOP | RIGHT, RIGHT,
+			BOTTOM | RIGHT, BOTTOM, BOTTOM | LEFT, LEFT };
+		XUngrabPointer(S.dpy, CurrentTime);
+		if (l[2] >= 0 && l[2] < 8) {
+			begin_grab(c, M_RESIZE, dir[l[2]], (int)l[0], (int)l[1]);
+		} else if (l[2] == 8) {
+			begin_grab(c, M_MOVE, 0, (int)l[0], (int)l[1]);
+		}
+	}
+}
+
+static void on_property(XPropertyEvent *e) {
+	struct client *c = find(e->window);
+	if (!c || e->window != c->win) {
+		return;
+	}
+	if (e->atom == XA_WM_NAME || e->atom == S.a[NET_WM_NAME]) {
+		char *old = strdup(c->name);
+		read_name(c);
+		if (!old || strcmp(old, c->name)) {
+			if (title_h(c)) {
+				draw_title(c, c->g.w + 2 * border(c));
+			}
+			redraw_panels();
+		}
+		free(old);
+	} else if (e->atom == XA_WM_NORMAL_HINTS || e->atom == XA_WM_HINTS ||
+			e->atom == S.a[WM_PROTOCOLS] || e->atom == S.a[MOTIF_HINTS]) {
+		bool bare = c->bare, fixed = c->fixed;
+		read_hints(c);
+		if (c->bare != bare || c->fixed != fixed) {
+			c->drawn_w = 0;
+			layout(c);
+			view_show(c);
+		}
+	}
+}
+
+/* ---- screen ---- */
 
 /* PNG only: cairo reads it already, so no image library is needed. */
 static cairo_surface_t *load_wallpaper(void) {
 	const char *env = getenv("PLUME_WALLPAPER"), *home = getenv("HOME");
 	const char *share = getenv("PLUME_SHARE");
-	char path[3][4096] = { "", "", "" };
+	char path[3][4096];
 	snprintf(path[0], sizeof(path[0]), "%s", env ? env : "");
 	snprintf(path[1], sizeof(path[1]), "%s/.config/plume/wallpaper.png",
 		home ? home : "");
 	snprintf(path[2], sizeof(path[2]), "%s/wallpaper.png",
 		share ? share : "/usr/share/plume");
 	for (int i = 0; i < 3; i++) {
-		if (!path[i][0]) {
-			continue;
-		}
-		cairo_surface_t *s = cairo_image_surface_create_from_png(path[i]);
-		if (cairo_surface_status(s) == CAIRO_STATUS_SUCCESS) {
+		cairo_surface_t *s = path[i][0]
+			? cairo_image_surface_create_from_png(path[i]) : NULL;
+		if (s && cairo_surface_status(s) == CAIRO_STATUS_SUCCESS) {
 			return s;
 		}
-		cairo_surface_destroy(s);
+		if (s) {
+			cairo_surface_destroy(s);
+		}
 	}
 	return NULL;
 }
 
-/* Scale to cover the main screen, cropping what sticks out. */
+/* Scaled once to cover the screen, then it belongs to the X server. */
 static void draw_wallpaper(void) {
-	int w = S.screen.width, h = S.screen.height;
-	int pw = (int)(w * S.scale), ph = (int)(h * S.scale);
-	wlr_scene_node_set_position(&S.wall->node, S.screen.x, S.screen.y);
-	if (pw == S.wall_w && ph == S.wall_h) {
-		return;
-	}
-	S.wall_w = pw;
-	S.wall_h = ph;
-	cairo_surface_t *img = load_wallpaper();
-	if (!img) {
-		return; /* the plain colour behind it stays visible */
-	}
-	double iw = cairo_image_surface_get_width(img);
-	double ih = cairo_image_surface_get_height(img);
-	double k = fmax(w / iw, h / ih);
-	cairo_t *cr = paint_begin(w, h, S.scale);
-	cairo_translate(cr, (w - iw * k) / 2, (h - ih * k) / 2);
-	cairo_scale(cr, k, k);
-	cairo_set_source_surface(cr, img, 0, 0);
-	cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_GOOD);
+	cairo_t *cr = paint_begin(S.rootw, S.rooth);
+	set_col(cr, COL_DESKTOP);
 	cairo_paint(cr);
-	cairo_surface_destroy(img);
-	paint_end(cr, S.wall, w, h);
+	cairo_surface_t *img = load_wallpaper();
+	if (img) {
+		double iw = cairo_image_surface_get_width(img);
+		double ih = cairo_image_surface_get_height(img);
+		double k = fmax(S.rootw / iw, S.rooth / ih);
+		cairo_translate(cr, (S.rootw - iw * k) / 2, (S.rooth - ih * k) / 2);
+		cairo_scale(cr, k, k);
+		cairo_set_source_surface(cr, img, 0, 0);
+		cairo_paint(cr);
+		cairo_surface_destroy(img);
+	}
+	Pixmap old = S.wall;
+	S.wall = paint_keep(cr, S.root);
+	set_prop(S.root, ROOT_PIXMAP, XA_PIXMAP, &S.wall, 1);
+	if (old) {
+		XFreePixmap(S.dpy, old);
+	}
 }
 
-/* ---- outputs ---- */
-
-static void on_layout_change(struct wl_listener *l, void *data) {
-	(void)l;
-	(void)data;
-	struct wlr_box all;
-	wlr_output_layout_get_box(S.layout, NULL, &all);
-	if (wl_list_empty(&S.outputs) || wlr_box_empty(&all)) {
-		return;
+static void setup_screen(void) {
+	int scr = DefaultScreen(S.dpy), n = 0;
+	int w = DisplayWidth(S.dpy, scr), h = DisplayHeight(S.dpy, scr);
+	struct box s = { 0, 0, w, h };
+	XRRMonitorInfo *m = S.randr >= 0 ? XRRGetMonitors(S.dpy, S.root, True, &n)
+		: NULL;
+	for (int i = 0; i < n; i++) {
+		if (i == 0 || m[i].primary) {
+			s = (struct box){ m[i].x, m[i].y, m[i].width, m[i].height };
+		}
 	}
-	/* The panels live on the output that was connected first. */
-	struct output *o = wl_container_of(S.outputs.prev, o, link);
-	struct wlr_box box;
-	wlr_output_layout_get_box(S.layout, o->wlr, &box);
-	if (wlr_box_empty(&box)) {
-		return;
+	if (m) {
+		XRRFreeMonitors(m);
 	}
-	S.screen = box;
-	S.scale = o->wlr->scale;
-	wlr_scene_rect_set_size(S.bg, all.width, all.height);
-	wlr_scene_node_set_position(&S.bg->node, all.x, all.y);
-	wlr_scene_node_set_position(&S.top->node, box.x, box.y);
-	wlr_scene_node_set_position(&S.bottom->node, box.x,
-		box.y + box.height - PANEL_H);
-	draw_wallpaper();
+	if (w != S.rootw || h != S.rooth) {
+		S.rootw = w;
+		S.rooth = h;
+		draw_wallpaper();
+	}
 	close_menu();
-	struct view *v;
-	wl_list_for_each(v, &S.views, link) {
-		if (v->mapped && (v->maximized || v->fullscreen)) {
-			view_apply_state(v);
+	S.screen = s;
+	XMoveResizeWindow(S.dpy, S.top, s.x, s.y, s.w, PANEL_H);
+	XMoveResizeWindow(S.dpy, S.bottom, s.x, s.y + s.h - PANEL_H, s.w, PANEL_H);
+	struct box a = work_area();
+	long area[4 * NWS];
+	for (int i = 0; i < NWS; i++) {
+		memcpy(area + 4 * i, (long[]){ a.x, a.y, a.w, a.h }, 4 * sizeof(long));
+	}
+	set_prop(S.root, NET_WORKAREA, XA_CARDINAL, area, 4 * NWS);
+	for (int i = S.n - 1; i >= 0; i--) {
+		struct client *c = S.mru[i];
+		if (c->maximized || c->fullscreen) {
+			apply_state(c);
+		} else { /* bring back windows that are now off the screen */
+			place(c, true);
+			layout(c);
 		}
 	}
 	redraw_panels();
 }
 
-static void on_frame(struct wl_listener *l, void *data) {
-	(void)data;
-	struct output *o = wl_container_of(l, o, frame);
-	struct wlr_scene_output *so = wlr_scene_get_scene_output(S.scene, o->wlr);
-	if (!so) {
-		return;
-	}
-	wlr_scene_output_commit(so, NULL);
-	struct timespec now;
-	clock_gettime(CLOCK_MONOTONIC, &now);
-	wlr_scene_output_send_frame_done(so, &now);
-}
-
-static void on_output_state(struct wl_listener *l, void *data) {
-	struct output *o = wl_container_of(l, o, state);
-	const struct wlr_output_event_request_state *e = data;
-	wlr_output_commit_state(o->wlr, e->state);
-}
-
-static void on_output_destroy(struct wl_listener *l, void *data) {
-	(void)data;
-	struct output *o = wl_container_of(l, o, destroy);
-	wl_list_remove(&o->frame.link);
-	wl_list_remove(&o->state.link);
-	wl_list_remove(&o->destroy.link);
-	wl_list_remove(&o->link);
-	free(o);
-	if (S.nested && wl_list_empty(&S.outputs)) {
-		wl_display_terminate(S.dpy); /* the host window was closed */
-	}
-}
-
-static void on_new_output(struct wl_listener *l, void *data) {
-	(void)l;
-	struct wlr_output *wo = data;
-	struct output *o = calloc(1, sizeof(*o));
-	if (!o) {
-		return;
-	}
-	wlr_output_init_render(wo, S.alloc, S.renderer);
-	struct wlr_output_state st;
-	wlr_output_state_init(&st);
-	wlr_output_state_set_enabled(&st, true);
-	struct wlr_output_mode *mode = wlr_output_preferred_mode(wo);
-	if (mode) {
-		wlr_output_state_set_mode(&st, mode);
-	}
-	bool ok = wlr_output_commit_state(wo, &st);
-	wlr_output_state_finish(&st);
-	if (!ok && wl_list_empty(&S.outputs)) {
-		/* plume-session tries again with CPU drawing on this code. */
-		S.exit_code = 3;
-		wl_display_terminate(S.dpy);
-	}
-
-	o->wlr = wo;
-	wl_list_insert(&S.outputs, &o->link);
-	listen(&o->frame, &wo->events.frame, on_frame);
-	listen(&o->state, &wo->events.request_state, on_output_state);
-	listen(&o->destroy, &wo->events.destroy, on_output_destroy);
-	struct wlr_output_layout_output *lo =
-		wlr_output_layout_add_auto(S.layout, wo);
-	struct wlr_scene_output *so = wlr_scene_output_create(S.scene, wo);
-	wlr_scene_output_layout_add_output(S.scene_layout, lo, so);
-}
-
-/* ---- start-up ---- */
-
-static int on_signal(int sig, void *data) {
-	(void)sig;
-	(void)data;
-	wl_display_terminate(S.dpy);
-	return 0;
-}
-
-/*
- * A real GPU driver if there is one, else plain CPU drawing (pixman).
- * wlroots turns down llvmpipe, Mesa's software 3D, which would crawl on the
- * old machines this is for.
- */
-static struct wlr_renderer *pick_renderer(void) {
-	if (getenv("WLR_RENDERER")) {
-		return wlr_renderer_autocreate(S.backend);
-	}
-	unsetenv("WLR_RENDERER_ALLOW_SOFTWARE");
-	setenv("WLR_RENDERER", "gles2", 1);
-	struct wlr_renderer *r = wlr_renderer_autocreate(S.backend);
-	const char *kind = "GPU";
-	if (!r) {
-		setenv("WLR_RENDERER", "pixman", 1);
-		r = wlr_renderer_autocreate(S.backend);
-		kind = "CPU (pixman)";
-	}
-	unsetenv("WLR_RENDERER");
-	fprintf(stderr, "plume: drawing with the %s\n", kind);
-	return r;
-}
-
-int main(int argc, char **argv) {
-	const char *startup = NULL;
-	int c;
-	while ((c = getopt(argc, argv, "s:dh")) != -1) {
-		if (c == 's') {
-			startup = optarg;
-		} else if (c == 'd') {
-			wlr_log_init(WLR_DEBUG, NULL);
-		} else {
-			printf("usage: %s [-d] [-s startup-command]\n", argv[0]);
-			return c == 'h' ? 0 : 1;
-		}
-	}
-	wl_list_init(&S.outputs);
-	wl_list_init(&S.views);
-	wl_list_init(&S.tasks);
-	wl_list_init(&S.keyboards);
-	S.menu_open = -1;
-	S.scale = 1;
-	S.nested = getenv("WAYLAND_DISPLAY") || getenv("DISPLAY");
-	S.own_top.kind = K_TOP;
-	S.own_bottom.kind = K_BOTTOM;
-	S.own_menu.kind = K_MENU;
-
-	S.dpy = wl_display_create();
-	S.loop = wl_display_get_event_loop(S.dpy);
-	S.backend = wlr_backend_autocreate(S.loop, &S.session);
-	if (!S.backend) {
-		wlr_log(WLR_ERROR, "no usable display backend");
-		return 1;
-	}
-	S.renderer = pick_renderer();
-	if (!S.renderer) {
-		wlr_log(WLR_ERROR, "no usable renderer");
-		return 1;
-	}
-	wlr_renderer_init_wl_display(S.renderer, S.dpy);
-	S.alloc = wlr_allocator_autocreate(S.backend, S.renderer);
-	if (!S.alloc) {
-		wlr_log(WLR_ERROR, "no usable buffer allocator");
-		return 1;
-	}
-
-	S.compositor = wlr_compositor_create(S.dpy, 5, S.renderer);
-	wlr_subcompositor_create(S.dpy);
-	wlr_data_device_manager_create(S.dpy);
-	wlr_primary_selection_v1_device_manager_create(S.dpy);
-	wlr_viewporter_create(S.dpy);
-	wlr_single_pixel_buffer_manager_v1_create(S.dpy);
-	wlr_fractional_scale_manager_v1_create(S.dpy, 1);
-	wlr_screencopy_manager_v1_create(S.dpy);
-	S.kde_deco = wlr_server_decoration_manager_create(S.dpy);
-	wlr_server_decoration_manager_set_default_mode(S.kde_deco,
-		WLR_SERVER_DECORATION_MANAGER_MODE_SERVER);
-
-	S.layout = wlr_output_layout_create(S.dpy);
-	wlr_xdg_output_manager_v1_create(S.dpy, S.layout);
-	S.scene = wlr_scene_create();
-	S.scene_layout = wlr_scene_attach_output_layout(S.scene, S.layout);
-	struct wlr_scene_tree **layers[] = { &S.l_bg, &S.l_win, &S.l_panel,
-		&S.l_full, &S.l_xpop, &S.l_menu, &S.l_drag };
-	for (size_t i = 0; i < sizeof(layers) / sizeof(*layers); i++) {
-		*layers[i] = wlr_scene_tree_create(&S.scene->tree);
-	}
-	float col[4];
-	rgba(COL_DESKTOP, col);
-	S.bg = wlr_scene_rect_create(S.l_bg, 0, 0, col);
-	S.wall = wlr_scene_buffer_create(S.l_bg, NULL);
-	S.top = wlr_scene_buffer_create(S.l_panel, NULL);
-	S.top->node.data = &S.own_top;
-	S.bottom = wlr_scene_buffer_create(S.l_panel, NULL);
-	S.bottom->node.data = &S.own_bottom;
-
-	S.cursor = wlr_cursor_create();
-	wlr_cursor_attach_output_layout(S.cursor, S.layout);
-	S.xcursor = wlr_xcursor_manager_create(NULL, 24);
-	wlr_xcursor_manager_load(S.xcursor, 1);
-	S.seat = wlr_seat_create(S.dpy, "seat0");
-	S.shell = wlr_xdg_shell_create(S.dpy, 3);
-	struct wlr_xdg_decoration_manager_v1 *deco =
-		wlr_xdg_decoration_manager_v1_create(S.dpy);
-
-	on(&S.backend->events.new_output, on_new_output);
-	on(&S.backend->events.new_input, on_new_input);
-	on(&S.layout->events.change, on_layout_change);
-	on(&S.shell->events.new_toplevel, on_new_toplevel);
-	on(&S.shell->events.new_popup, on_new_popup);
-	on(&deco->events.new_toplevel_decoration, on_new_deco);
-	on(&S.cursor->events.motion, on_motion);
-	on(&S.cursor->events.motion_absolute, on_motion_abs);
-	on(&S.cursor->events.button, on_button);
-	on(&S.cursor->events.axis, on_axis);
-	on(&S.cursor->events.frame, on_cursor_frame);
-	on(&S.seat->events.request_set_cursor, on_set_cursor);
-	on(&S.seat->events.request_set_selection, on_set_selection);
-	on(&S.seat->events.request_set_primary_selection, on_set_primary);
-	on(&S.seat->events.request_start_drag, on_request_drag);
-	on(&S.seat->events.start_drag, on_start_drag);
-
-	wl_event_loop_add_signal(S.loop, SIGINT, on_signal, NULL);
-	wl_event_loop_add_signal(S.loop, SIGTERM, on_signal, NULL);
-	S.clock = wl_event_loop_add_timer(S.loop, on_clock, NULL);
-	on_clock(NULL);
-
-	const char *socket = wl_display_add_socket_auto(S.dpy);
-	int ret = 0;
-	if (!socket || !wlr_backend_start(S.backend)) {
-		wlr_log(WLR_ERROR, "could not start");
-		ret = 1;
+static void init(void) {
+	S.root = DefaultRootWindow(S.dpy);
+	XSetErrorHandler(on_xerror);
+	starting = 1;
+	XSelectInput(S.dpy, S.root, SubstructureRedirectMask |
+		SubstructureNotifyMask | StructureNotifyMask);
+	XSync(S.dpy, False);
+	starting = 0;
+	draw_init(S.dpy);
+	XInternAtoms(S.dpy, atom_names, ATOM_COUNT, False, S.a);
+	int err;
+	if (!XRRQueryExtension(S.dpy, &S.randr, &err)) {
+		S.randr = -1;
 	} else {
-		setenv("WAYLAND_DISPLAY", socket, 1);
-		setenv("XDG_CURRENT_DESKTOP", "plume", 1);
-		setenv("XDG_SESSION_TYPE", "wayland", 1);
-		/* Lazy: the X11 server only starts once a program connects to it. */
-		S.xw = wlr_xwayland_create(S.dpy, S.compositor, true);
-		if (S.xw) {
-			listen(&S.xw_new, &S.xw->events.new_surface, on_x_new);
-			listen(&S.xw_ready, &S.xw->events.ready, on_x_ready);
-			setenv("DISPLAY", S.xw->display_name, 1);
-		} else {
-			unsetenv("DISPLAY");
-		}
-		wlr_log(WLR_INFO, "running on %s", socket);
-		if (startup) {
-			spawn(startup, false);
-		}
-		if (!S.exit_code) {
-			wl_display_run(S.dpy);
-		}
-		ret = S.exit_code;
+		XRRSelectInput(S.dpy, S.root, RRScreenChangeNotifyMask);
 	}
+	static const struct { int edge; unsigned shape; } cur[] = {
+		{ 0, XC_left_ptr }, { LEFT, XC_left_side }, { RIGHT, XC_right_side },
+		{ TOP, XC_top_side }, { BOTTOM, XC_bottom_side },
+		{ TOP | LEFT, XC_top_left_corner }, { TOP | RIGHT, XC_top_right_corner },
+		{ BOTTOM | LEFT, XC_bottom_left_corner },
+		{ BOTTOM | RIGHT, XC_bottom_right_corner } };
+	for (size_t i = 0; i < sizeof(cur) / sizeof(*cur); i++) {
+		S.cur[cur[i].edge] = XCreateFontCursor(S.dpy, cur[i].shape);
+	}
+	XDefineCursor(S.dpy, S.root, S.cur[0]);
 
+	S.top = plain_window(0, 0, 10, PANEL_H, ButtonPressMask);
+	S.bottom = plain_window(0, 0, 10, PANEL_H, ButtonPressMask);
+	/* Proves to programs that a window manager runs; also a focus parking spot. */
+	S.check = plain_window(-10, -10, 1, 1, KeyPressMask);
+	XMapWindow(S.dpy, S.check);
+	set_prop(S.root, NET_CHECK, XA_WINDOW, &S.check, 1);
+	set_prop(S.check, NET_CHECK, XA_WINDOW, &S.check, 1);
+	XChangeProperty(S.dpy, S.check, S.a[NET_WM_NAME], S.a[UTF8_STRING], 8,
+		PropModeReplace, (unsigned char *)"Plume", 5);
+	set_prop(S.root, NET_SUPPORTED, XA_ATOM, S.a + NET_SUPPORTED,
+		ATOM_COUNT - NET_SUPPORTED);
+	long v = NWS, zero = 0;
+	set_prop(S.root, NET_NDESKTOPS, XA_CARDINAL, &v, 1);
+	set_prop(S.root, NET_DESKTOP, XA_CARDINAL, &zero, 1);
+
+	grab_keys();
+	setup_screen();
+	XMapRaised(S.dpy, S.bottom);
+	XMapRaised(S.dpy, S.top);
+	focus_client(NULL, false);
+
+	/* Adopt windows that are already open, e.g. after a restart. */
+	Window r, p, *kids = NULL;
+	unsigned n = 0;
+	if (XQueryTree(S.dpy, S.root, &r, &p, &kids, &n)) {
+		for (unsigned i = 0; i < n; i++) {
+			manage(kids[i], true);
+		}
+		if (kids) {
+			XFree(kids);
+		}
+	}
+}
+
+static void handle(XEvent *e) {
+	struct client *c;
+	if (S.randr >= 0 && e->type == S.randr + RRScreenChangeNotify) {
+		XRRUpdateConfiguration(e);
+		setup_screen();
+		return;
+	}
+	switch (e->type) {
+	case KeyPress:
+		on_key(&e->xkey);
+		break;
+	case KeyRelease:
+		on_key_release(&e->xkey);
+		break;
+	case ButtonPress:
+		on_button(&e->xbutton);
+		break;
+	case ButtonRelease:
+		if (S.mode != M_NONE) {
+			end_grab();
+		}
+		break;
+	case MotionNotify:
+		on_motion(&e->xmotion);
+		break;
+	case MapRequest:
+		c = find(e->xmaprequest.window);
+		if (c) {
+			set_minimized(c, false);
+		} else {
+			manage(e->xmaprequest.window, false);
+		}
+		break;
+	case ConfigureRequest:
+		on_configure_request(&e->xconfigurerequest);
+		break;
+	case UnmapNotify:
+		c = find(e->xunmap.window);
+		if (c && e->xunmap.window == c->win) {
+			if (c->skip_unmap > 0 && !e->xunmap.send_event) {
+				c->skip_unmap--;
+			} else {
+				unmanage(c, true);
+			}
+		}
+		break;
+	case DestroyNotify:
+		c = find(e->xdestroywindow.window);
+		if (c && e->xdestroywindow.window == c->win) {
+			unmanage(c, false);
+		}
+		break;
+	case PropertyNotify:
+		on_property(&e->xproperty);
+		break;
+	case ClientMessage:
+		on_message(&e->xclient);
+		break;
+	case MappingNotify:
+		XRefreshKeyboardMapping(&e->xmapping);
+		if (e->xmapping.request != MappingPointer) {
+			grab_keys();
+		}
+		break;
+	default:
+		break;
+	}
+}
+
+static bool under_wsl(void) {
+	char buf[256] = "";
+	FILE *f = fopen("/proc/sys/kernel/osrelease", "r");
+	if (f) {
+		if (!fgets(buf, sizeof(buf), f)) {
+			buf[0] = 0;
+		}
+		fclose(f);
+	}
+	return strcasestr(buf, "microsoft") != NULL;
+}
+
+int main(void) {
+	struct sigaction sa = { .sa_handler = on_signal };
+	sigaction(SIGINT, &sa, NULL);
+	sigaction(SIGTERM, &sa, NULL);
+	S.menu_open = -1;
+	S.no_power = under_wsl();
+	S.dpy = XOpenDisplay(NULL);
+	if (!S.dpy) {
+		fprintf(stderr, "plume: no X display\n");
+		return 1;
+	}
+	setenv("XDG_CURRENT_DESKTOP", "Plume", 1);
+	init();
+
+	while (!stop && !S.quit) {
+		while (!S.quit && XPending(S.dpy)) {
+			XEvent e;
+			XNextEvent(S.dpy, &e);
+			handle(&e);
+		}
+		if (S.dirty) {
+			S.dirty = false;
+			draw_top();
+			draw_bottom();
+		}
+		XFlush(S.dpy);
+		if (S.quit || XEventsQueued(S.dpy, QueuedAlready)) {
+			continue;
+		}
+		/* Sleep until something happens or the clock changes. */
+		struct pollfd p = { ConnectionNumber(S.dpy), POLLIN, 0 };
+		if (poll(&p, 1, (int)(60 - time(NULL) % 60) * 1000 + 50) == 0) {
+			redraw_panels();
+		}
+	}
 	close_menu();
-	if (S.xw) {
-		wl_list_remove(&S.xw_new.link);
-		wl_list_remove(&S.xw_ready.link);
-		wlr_xwayland_destroy(S.xw);
+	while (S.n) { /* hand the windows back */
+		unmanage(S.mru[0], true);
 	}
-	wl_display_destroy_clients(S.dpy);
-	for (int i = 0; i < nglobals; i++) {
-		wl_list_remove(&globals[i].link);
-	}
-	if (S.idle) {
-		wl_event_source_remove(S.idle);
-	}
-	S.idle = NULL;
-	wlr_xcursor_manager_destroy(S.xcursor);
-	wlr_cursor_destroy(S.cursor);
-	wlr_backend_destroy(S.backend);
-	wlr_allocator_destroy(S.alloc);
-	wlr_renderer_destroy(S.renderer);
-	if (S.idle) {
-		wl_event_source_remove(S.idle);
-	}
-	wlr_scene_node_destroy(&S.scene->tree.node);
-	wl_display_destroy(S.dpy);
-	return ret;
+	XSetInputFocus(S.dpy, PointerRoot, RevertToPointerRoot, CurrentTime);
+	XCloseDisplay(S.dpy);
+	return 0;
 }
