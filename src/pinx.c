@@ -1,5 +1,5 @@
 /*
- * plume: a small X11 window manager with a classic two-panel desktop.
+ * pinx: a small X11 window manager with a classic two-panel desktop.
  *
  * Made for very old PCs: there is no compositor, and pictures (panels, title
  * bars, wallpaper) live in the X server as window backgrounds, so uncovering
@@ -123,7 +123,7 @@ static int starting; /* set while claiming the screen */
 static int on_xerror(Display *d, XErrorEvent *e) {
 	(void)d;
 	if (starting && e->error_code == BadAccess) {
-		fprintf(stderr, "plume: another window manager is running\n");
+		fprintf(stderr, "pinx: another window manager is running\n");
 		exit(4);
 	}
 	/* Windows can vanish at any moment, so errors about them are normal. */
@@ -131,7 +131,7 @@ static int on_xerror(Display *d, XErrorEvent *e) {
 			e->error_code != BadMatch && e->error_code != BadAccess) {
 		char msg[128];
 		XGetErrorText(d, e->error_code, msg, sizeof(msg));
-		fprintf(stderr, "plume: X error: %s (request %d)\n", msg,
+		fprintf(stderr, "pinx: X error: %s (request %d)\n", msg,
 			e->request_code);
 	}
 	return 0;
@@ -151,8 +151,8 @@ static void spawn(const char *cmd, bool in_term) {
 			if (!in_term) {
 				execl("/bin/sh", "sh", "-c", cmd, (char *)NULL);
 			} else {
-				const char *own = getenv("PLUME_TERMINAL");
-				const char *try[] = { own ? own : "plume-term",
+				const char *own = getenv("PINX_TERMINAL");
+				const char *try[] = { own ? own : "pinx-term",
 					"x-terminal-emulator", "xterm" };
 				for (int i = 0; i < 3; i++) {
 					if (cmd) {
@@ -258,7 +258,14 @@ static void draw_top(void) {
 		S.menu_x[i + 1] = end;
 		x = end + 8;
 	}
-	heart(cr, 7, 5, 14, S.menu_open == MENU_APPS ? 0xFFFFFF : COL_ACCENT);
+	/* the Pinkbuntu logo: a heart in a ring */
+	bool open = S.menu_open == MENU_APPS;
+	set_col(cr, open ? 0xFFFFFF : COL_ACCENT);
+	cairo_set_line_width(cr, 2);
+	cairo_new_path(cr);
+	cairo_arc(cr, 14, 12, 8, 0, 2 * M_PI);
+	cairo_stroke(cr);
+	heart(cr, 9.5, 8, 9, open ? 0xFFFFFF : COL_TEXT);
 	char buf[64];
 	time_t now = time(NULL);
 	struct tm tm;
@@ -1560,14 +1567,14 @@ static void on_property(XPropertyEvent *e) {
 
 /* PNG only: cairo reads it already, so no image library is needed. */
 static cairo_surface_t *load_wallpaper(void) {
-	const char *env = getenv("PLUME_WALLPAPER"), *home = getenv("HOME");
-	const char *share = getenv("PLUME_SHARE");
+	const char *env = getenv("PINX_WALLPAPER"), *home = getenv("HOME");
+	const char *share = getenv("PINX_SHARE");
 	char path[3][4096];
 	snprintf(path[0], sizeof(path[0]), "%s", env ? env : "");
-	snprintf(path[1], sizeof(path[1]), "%s/.config/plume/wallpaper.png",
+	snprintf(path[1], sizeof(path[1]), "%s/.config/pinx/wallpaper.png",
 		home ? home : "");
 	snprintf(path[2], sizeof(path[2]), "%s/wallpaper.png",
-		share ? share : "/usr/share/plume");
+		share ? share : "/usr/share/pinx");
 	for (int i = 0; i < 3; i++) {
 		cairo_surface_t *s = path[i][0]
 			? cairo_image_surface_create_from_png(path[i]) : NULL;
@@ -1681,7 +1688,7 @@ static void init(void) {
 	set_prop(S.root, NET_CHECK, XA_WINDOW, &S.check, 1);
 	set_prop(S.check, NET_CHECK, XA_WINDOW, &S.check, 1);
 	XChangeProperty(S.dpy, S.check, S.a[NET_WM_NAME], S.a[UTF8_STRING], 8,
-		PropModeReplace, (unsigned char *)"Plume", 5);
+		PropModeReplace, (unsigned char *)"Pinx", 5);
 	set_prop(S.root, NET_SUPPORTED, XA_ATOM, S.a + NET_SUPPORTED,
 		ATOM_COUNT - NET_SUPPORTED);
 	long v = NWS, zero = 0;
@@ -1796,10 +1803,10 @@ int main(void) {
 	S.no_power = under_wsl();
 	S.dpy = XOpenDisplay(NULL);
 	if (!S.dpy) {
-		fprintf(stderr, "plume: no X display\n");
+		fprintf(stderr, "pinx: no X display\n");
 		return 1;
 	}
-	setenv("XDG_CURRENT_DESKTOP", "Plume", 1);
+	setenv("XDG_CURRENT_DESKTOP", "Pinx", 1);
 	init();
 
 	while (!stop && !S.quit) {

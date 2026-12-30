@@ -1,0 +1,6 @@
+#!/bin/sh
+# The desktop's terminal: xterm with the pink colors and prompt.
+export PINX_SHARE="${PINX_SHARE:-/usr/share/pinx}"
+export XENVIRONMENT="$PINX_SHARE/xterm.ad"
+[ $# -eq 0 ] && set -- -T Terminal -e pinx-shell
+exec xterm "$@"

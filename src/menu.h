@@ -1,6 +1,6 @@
 /* Menu contents: Applications / Places / System. No drawing or input here. */
-#ifndef PLUME_MENU_H
-#define PLUME_MENU_H
+#ifndef PINX_MENU_H
+#define PINX_MENU_H
 
 #include <stdbool.h>
 #include <X11/Xlib.h>

@@ -5,9 +5,9 @@ CFLAGS ?= -O2 -g
 CFLAGS += -std=c11 -Wall -Wextra -Isrc \
 	$(shell pkg-config --cflags $(PKGS))
 LDLIBS = $(shell pkg-config --libs $(PKGS)) -lm
-OBJ = $(B)/plume.o $(B)/draw.o $(B)/menu.o
+OBJ = $(B)/pinx.o $(B)/draw.o $(B)/menu.o
 
-$(B)/plume: $(OBJ)
+$(B)/pinx: $(OBJ)
 	$(CC) $(LDFLAGS) -o $@ $^ $(LDLIBS)
 
 $(B)/%.o: src/%.c src/draw.h src/menu.h
@@ -15,6 +15,6 @@ $(B)/%.o: src/%.c src/draw.h src/menu.h
 	$(CC) $(CFLAGS) -c -o $@ $<
 
 clean:
-	rm -f $(OBJ) $(B)/plume
+	rm -f $(OBJ) $(B)/pinx
 
 .PHONY: clean

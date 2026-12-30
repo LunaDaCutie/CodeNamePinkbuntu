@@ -1,8 +1,9 @@
 {
   "logo": {
-    "source": "ubuntu_old2",
+    "type": "file",
+    "source": "/usr/share/pinx/logo.txt",
     "color": { "1": "38;2;255;79;154", "2": "38;2;244;169;196", "3": "38;2;212;83;126" },
-    "padding": { "top": 1, "left": 1, "right": 3 }
+    "padding": { "top": 2, "left": 2, "right": 4 }
   },
   "display": {
     "separator": "  ",
@@ -13,7 +14,7 @@
     { "type": "separator", "string": "~" },
     { "type": "os", "key": "OS      " },
     { "type": "kernel", "key": "Kernel  " },
-    { "type": "custom", "key": "Desktop ", "format": "Plume (X11)" },
+    { "type": "custom", "key": "Desktop ", "format": "Pinx (X11)" },
     { "type": "custom", "key": "Theme   ", "format": "Classic Pink Dark" },
     { "type": "terminal", "key": "Terminal" },
     { "type": "shell", "key": "Shell   " },

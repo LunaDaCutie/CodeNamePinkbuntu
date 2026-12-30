@@ -200,18 +200,18 @@ static struct menu *build_places(void) {
 	static const char *names[] = { "Desktop", "Documents", "Downloads",
 		"Music", "Pictures", "Videos" };
 	struct menu *m = new_menu();
-	add(m, "Home Folder", ACT_SPAWN, "plume-open \"$HOME\"");
+	add(m, "Home Folder", ACT_SPAWN, "pinx-open \"$HOME\"");
 	const char *home = getenv("HOME");
 	for (size_t i = 0; home && i < sizeof(names) / sizeof(*names); i++) {
 		char path[PATH_MAX], cmd[128];
 		struct stat st;
 		snprintf(path, sizeof(path), "%s/%s", home, names[i]);
 		if (!stat(path, &st) && S_ISDIR(st.st_mode)) {
-			snprintf(cmd, sizeof(cmd), "plume-open \"$HOME/%s\"", names[i]);
+			snprintf(cmd, sizeof(cmd), "pinx-open \"$HOME/%s\"", names[i]);
 			add(m, names[i], ACT_SPAWN, cmd);
 		}
 	}
-	add(m, "File System", ACT_SPAWN, "plume-open /");
+	add(m, "File System", ACT_SPAWN, "pinx-open /");
 	return m;
 }
 

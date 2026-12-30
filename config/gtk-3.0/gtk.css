@@ -1,4 +1,4 @@
-/* Plume: GTK's own dark theme, in the panel's pinks. */
+/* Pinx: GTK's own dark theme, in the panel's pinks. */
 @import url("resource:///org/gtk/libgtk/theme/Adwaita/gtk-contained-dark.css");
 @define-color theme_bg_color #2b1420;
 @define-color theme_base_color #1c0c14;

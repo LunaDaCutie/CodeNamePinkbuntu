@@ -1,0 +1,9 @@
+
+$2 .oooo.$1   .oooo.
+$2oooooo$1oo.oooooooo
+$2oooo$1ooooooooooooo
+$2 oo$1ooooooooooooo
+$1   ooooooooooo
+$1     ooooo$3oo
+$1       oo$3o
+$3        o

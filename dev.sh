@@ -16,8 +16,8 @@ export PKG_CONFIG_LIBDIR="$R/$L/pkgconfig:$R/usr/share/pkgconfig:/$L/pkgconfig:/
 export LIBRARY_PATH="$R/$L" LDFLAGS="-L$R/$L -Wl,-rpath-link,$R/$L"
 
 # Theme files, used straight from this folder.
-export PLUME_SHARE="$PWD/config"
-export PLUME_WALLPAPER="${PLUME_WALLPAPER:-$PWD/wallpapers/classic-default.png}"
+export PINX_SHARE="$PWD/config"
+export PINX_WALLPAPER="${PINX_WALLPAPER:-$PWD/wallpapers/classic-default.png}"
 export PATH="$PWD/config/bin:$PATH"
 export XFILESEARCHPATH="$R/etc/X11/app-defaults/%N"
 export XDG_CONFIG_DIRS="$PWD/config:/etc/xdg"

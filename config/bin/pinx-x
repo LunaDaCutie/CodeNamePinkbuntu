@@ -1,0 +1,10 @@
+#!/bin/sh
+# Runs inside the X server. If pinx crashes, programs stay open and it
+# starts again; logging out ends the session.
+n=0
+until pinx; do
+	n=$((n + 1))
+	echo "pinx-x: pinx ended unexpectedly ($n)"
+	[ $n -ge 10 ] && exit 1
+	sleep 1
+done

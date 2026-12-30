@@ -1,0 +1,4 @@
+#!/bin/sh
+# Terminal shell: the user's own bash setup plus the pink theme.
+export PINX_SHARE="${PINX_SHARE:-/usr/share/pinx}"
+exec bash --rcfile "$PINX_SHARE/bashrc" "$@"

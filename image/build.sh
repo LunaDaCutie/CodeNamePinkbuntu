@@ -1,5 +1,5 @@
 #!/bin/bash
-# Builds a small Ubuntu disk that boots into plume. Needs no root:
+# Builds a small Ubuntu disk that boots into pinx. Needs no root:
 #   unpack - unpack packages and make the disk (under fakeroot)
 #   setup  - boot once so Ubuntu configures itself inside the VM
 set -eo pipefail
@@ -39,7 +39,7 @@ unpack() {
 	sed "s|@PKGS@|$(echo $PKGS)|; s|@TZ@|$(readlink /etc/localtime)|" image/first-boot.sh >"$ROOT/first-boot.sh"
 	chmod 755 "$ROOT/first-boot.sh"
 	rm -f "$V/disk.img"
-	/usr/sbin/mke2fs -q -t ext4 -L plume -d "$ROOT" "$V/disk.img" 6G
+	/usr/sbin/mke2fs -q -t ext4 -L pinx -d "$ROOT" "$V/disk.img" 6G
 	dpkg-deb --fsys-tarfile "$(ls "$V"/debs/linux-image-[0-9]*.deb | head -1)" \
 		| tar -xO --wildcards './boot/vmlinuz-*' >"$V/vmlinuz"
 	ls -lh "$V/disk.img" "$V/vmlinuz"; du -sh "$ROOT"

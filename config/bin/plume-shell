@@ -1,4 +1,0 @@
-#!/bin/sh
-# Terminal shell: the user's own bash setup plus the pink theme.
-export PLUME_SHARE="${PLUME_SHARE:-/usr/share/plume}"
-exec bash --rcfile "$PLUME_SHARE/bashrc" "$@"

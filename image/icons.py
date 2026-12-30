@@ -1,4 +1,4 @@
-"""Make the Plume icon theme: Humanity's folders, recolored pink.
+"""Make the Pinx icon theme: Humanity's folders, recolored pink.
    icons.py <usr/share/icons> <output folder>"""
 import colorsys, configparser, os, re, sys
 src, out = os.path.join(sys.argv[1], "Humanity"), sys.argv[2]
@@ -30,7 +30,7 @@ for d in index["Icon Theme"]["Directories"].split(","):
                  errors="surrogateescape").write(svg)
             count += 1
 with open(os.path.join(out, "index.theme"), "w") as f:
-    f.write("[Icon Theme]\nName=Plume\nComment=Humanity folders in pink (GPL v2)\n"
+    f.write("[Icon Theme]\nName=Pinx\nComment=Humanity folders in pink (GPL v2)\n"
             "Inherits=Humanity-Dark,Humanity,Adwaita,hicolor\nDirectories=%s\n" % ",".join(dirs))
     for d in dirs:
         f.write("\n[%s]\n" % d + "".join("%s=%s\n" % kv for kv in index[d].items()))

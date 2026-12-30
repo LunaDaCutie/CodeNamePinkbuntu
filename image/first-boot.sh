@@ -15,9 +15,7 @@ apt-get clean
 
 /usr/lib/x86_64-linux-gnu/glib-2.0/glib-compile-schemas /usr/share/glib-2.0/schemas
 ln -sf @TZ@ /etc/localtime
-echo plume >/etc/hostname
-echo '127.0.0.1 localhost plume' >/etc/hosts
-echo 'LABEL=plume / ext4 defaults 0 1' >/etc/fstab
+echo 'LABEL=pinx / ext4 defaults 0 1' >/etc/fstab
 useradd -m -s /bin/bash -G video,input,render luna
 for d in Documents Downloads Music Pictures Videos; do mkdir -p /home/luna/$d; done
 # tty1 logs straight in and starts the desktop; logging out returns here.
@@ -30,10 +28,10 @@ X
 cat >/home/luna/.bash_profile <<'X'
 [ -f ~/.bashrc ] && . ~/.bashrc
 if [ "$(tty)" = /dev/tty1 ]; then
-	exec plume-session
+	exec pinx-session
 fi
 X
-touch /home/luna/.hushlogin
+sh /usr/share/pinx/brand.sh
 chown -R luna:luna /home/luna
 systemctl set-default multi-user.target
 systemctl enable systemd-networkd systemd-resolved 2>/dev/null

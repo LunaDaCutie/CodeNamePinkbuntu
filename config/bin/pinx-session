@@ -1,13 +1,13 @@
 #!/bin/sh
-# Starts the X server with plume in it, at login on the first console.
-log="$HOME/.plume.log"
+# Starts the X server with pinx in it, at login on the first console.
+log="$HOME/.pinx.log"
 : >"$log"
 # Slow PCs can get here before the graphics driver has finished loading.
 udevadm settle --timeout=20 2>/dev/null
 tries=0
 while [ $tries -lt 5 ]; do
 	began=$(date +%s)
-	startx /usr/local/bin/plume-x -- -nolisten tcp "vt${XDG_VTNR:-1}" >>"$log" 2>&1
+	startx /usr/local/bin/pinx-x -- -nolisten tcp "vt${XDG_VTNR:-1}" >>"$log" 2>&1
 	# A session that lasted a while ended because someone logged out.
 	[ $(($(date +%s) - began)) -gt 8 ] && exit 0
 	tries=$((tries + 1))

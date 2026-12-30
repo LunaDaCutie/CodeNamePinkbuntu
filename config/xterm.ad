@@ -1,4 +1,4 @@
-! Black terminal with pink text. Loaded only by plume-term.
+! Black terminal with pink text. Loaded only by pinx-term.
 XTerm*termName: xterm-256color
 XTerm*utf8: 1
 XTerm*faceName: Ubuntu Sans Mono

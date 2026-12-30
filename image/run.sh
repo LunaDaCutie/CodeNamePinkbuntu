@@ -17,9 +17,9 @@ setup) exec qemu-system-x86_64 "${args[@]}" -display none -serial stdio -monitor
 	-append "root=/dev/vda rw console=ttyS0 init=/first-boot.sh" ;;
 update) exec qemu-system-x86_64 "${args[@]}" -display none -serial stdio -monitor none \
 	-drive "file=$V/payload.img,format=raw,if=virtio" \
-	-append "root=/dev/vda rw console=ttyS0 init=/plume-update" ;;
+	-append "root=/dev/vda rw console=ttyS0 init=/pinx-update" ;;
 hidden) exec qemu-system-x86_64 "${args[@]}" -display none -serial "file:$V/serial.log" \
 	-monitor "unix:$V/mon,server,nowait" -append "$cmd" ;;
-*) exec qemu-system-x86_64 "${args[@]}" -display sdl -name "Plume desktop" \
+*) exec qemu-system-x86_64 "${args[@]}" -display sdl -name "Pinx desktop" \
 	-serial "file:$V/serial.log" -monitor "unix:$V/mon,server,nowait" -append "$cmd" ;;
 esac

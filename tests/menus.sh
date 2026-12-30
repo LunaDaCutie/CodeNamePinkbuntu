@@ -6,4 +6,4 @@ xdotool type "echo typed after alttab"; key Return; shot 7-typed
 key ctrl+alt+shift+Right; shot 8-ws3; key alt+F4; sleep .4; click 1186 788; shot 9-ws1
 alive menus
 click 190 12; click 190 36; sleep .5
-kill -0 $PLUME 2>/dev/null && echo "LOG OUT FAILED" || echo "log out works"
+kill -0 $PINX 2>/dev/null && echo "LOG OUT FAILED" || echo "log out works"

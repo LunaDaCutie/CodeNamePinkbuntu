@@ -1,6 +1,0 @@
-#!/bin/sh
-# The desktop's terminal: xterm with the pink colors and prompt.
-export PLUME_SHARE="${PLUME_SHARE:-/usr/share/plume}"
-export XENVIRONMENT="$PLUME_SHARE/xterm.ad"
-[ $# -eq 0 ] && set -- -T Terminal -e plume-shell
-exec xterm "$@"

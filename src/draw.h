@@ -1,6 +1,6 @@
-/* Theme values and cairo/pango drawing helpers for plume. */
-#ifndef PLUME_DRAW_H
-#define PLUME_DRAW_H
+/* Theme values and cairo/pango drawing helpers for pinx. */
+#ifndef PINX_DRAW_H
+#define PINX_DRAW_H
 
 #include <cairo.h>
 #include <stdbool.h>
