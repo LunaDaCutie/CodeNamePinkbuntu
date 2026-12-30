@@ -35,6 +35,9 @@ not yet on real old graphics chips.
 
 ## Putting it on a USB stick or SD card
 
+Download the image from the
+[releases page](https://github.com/LunaDaCutie/CodeNamePinkbuntu/releases).
+
 There is no installer. The image becomes the whole system disk: write it to a
 stick or card of 4 GB or more, start the PC from it, and it grows to fill all
 the space on the first start. This erases what was on the stick or card.
