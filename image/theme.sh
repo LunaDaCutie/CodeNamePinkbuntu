@@ -8,11 +8,30 @@ mkdir -p "$S/pinx" "$S/xsessions" "$S/icons/Pinx" "$S/themes/Pinx/gtk-3.0" \
 cp -r --no-preserve=mode config/etc/. "$R/etc/"
 install -m755 "$HOME/.local/share/customubuntu/build/pinx" \
 	"$HOME/.local/share/customubuntu/build/pinx-wayland" config/bin/* "$R/usr/local/bin/"
-install -m644 config/bashrc config/xterm.ad image/brand.sh wallpapers/CREDITS.md "$S/pinx/"
+# Spare copies for the Wayland mode, used once an upgrade drops Ubuntu's own.
+mkdir -p "$R/usr/local/lib/pinx"
+for l in libwlroots-0.19.so libliftoff.so.0 libdisplay-info.so.3 libseat.so.1; do
+	for d in "$HOME/.local/share/customubuntu/sysroot/usr/lib" /usr/lib; do
+		[ -e "$d/x86_64-linux-gnu/$l" ] || continue
+		install -m644 "$d/x86_64-linux-gnu/$l" "$R/usr/local/lib/pinx/"
+		break
+	done
+	[ -e "$R/usr/local/lib/pinx/$l" ] || { echo "missing $l"; exit 1; }
+done
+install -m644 config/bashrc config/xterm.ad image/brand.sh image/services.sh wallpapers/CREDITS.md "$S/pinx/"
 install -m644 wallpapers/classic-default.png "$S/pinx/wallpaper.png"
 cp -r --no-preserve=mode config/fastfetch "$R/etc/xdg/"
 install -m644 logo/pinkbuntu.txt "$S/pinx/logo.txt"
-mkdir -p "$S/icons/hicolor/scalable/apps"
+mkdir -p "$S/icons/hicolor/scalable/apps" "$S/pinx/browser" \
+	"$S/applications" "$R/usr/local/share/applications"
+install -m644 config/browser/start.html config/browser/SearchEngines \
+	config/browser/logo.png "$S/pinx/browser/"
+install -m644 config/browser/pinkbuntu-browser.desktop "$S/applications/"
+# One browser in the menu: ours, not a second entry for its engine.
+printf '[Desktop Entry]\nType=Application\nName=NetSurf\nExec=netsurf-gtk\nNoDisplay=true\n' \
+	>"$R/usr/local/share/applications/netsurf-gtk.desktop"
+printf '[Default Applications]\ntext/html=pinkbuntu-browser.desktop\nx-scheme-handler/http=pinkbuntu-browser.desktop\nx-scheme-handler/https=pinkbuntu-browser.desktop\n' \
+	>"$R/etc/xdg/mimeapps.list"
 install -m644 logo/pinkbuntu.svg "$S/icons/hicolor/scalable/apps/"
 install -m644 config/gtk-3.0/gtk.css "$S/themes/Pinx/gtk-3.0/"
 python3 image/icons.py "$2" "$S/icons/Pinx"

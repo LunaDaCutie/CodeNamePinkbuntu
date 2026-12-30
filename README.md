@@ -33,10 +33,25 @@ drivers are used:
 Tested so far only in emulation (first Opteron, Core 2 class CPU, 1 GB of RAM),
 not yet on real old graphics chips.
 
+## What is in it
+
+- Network: NetworkManager. The panel's network icon lists Wi-Fi networks and
+  asks for the password; Network Settings has the rest.
+- Power: System > Power Mode has saver, balanced and performance, on PCs that
+  can switch.
+- Web: a small browser (the NetSurf engine) that searches with FrogFind. Pages
+  that need modern JavaScript will not work in it.
+- Office: AbiWord and Gnumeric, which open and save Word and Excel files.
+- Files: Thunar. Terminal: xterm.
+
+Alt+F1 opens the menus; the arrow keys reach all of them, network included.
+
 ## Upgrading
 
 Pinkbuntu uses Ubuntu's own packages, so it follows Ubuntu's releases. When a
-new one is out, run `do-release-upgrade`. The name, desktop and settings stay.
+new one is out, run `pinkbuntu-upgrade`. It installs all updates first, then
+moves to the new release. The name, desktop and settings stay. Tried for real
+from 26.04 to 26.10, in both display modes.
 
 The test image logs in by itself and `sudo` asks for no password. Do not use
 it as it is on a PC that others can reach.

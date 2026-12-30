@@ -1,0 +1,18 @@
+#!/bin/sh
+# The Pinkbuntu browser: NetSurf, a small independent engine, with our own
+# start page and FrogFind as its search.
+dir="${XDG_CONFIG_HOME:-$HOME/.config}/netsurf"
+if [ ! -e "$dir/Choices" ]; then
+	mkdir -p "$dir"
+	cat >"$dir/Choices" <<X
+homepage_url:file:///usr/share/pinx/browser/start.html
+search_url_bar:1
+do_not_track:1
+memory_cache_size:8388608
+font_sans:Ubuntu
+font_default:0
+X
+fi
+export NETSURFRES=/usr/share/pinx/browser/
+[ $# -gt 0 ] || set -- file:///usr/share/pinx/browser/start.html
+exec netsurf-gtk "$@"

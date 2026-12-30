@@ -6,7 +6,7 @@ mount -t proc proc /proc; mount -t sysfs sys /sys
 mount -t devtmpfs dev /dev 2>/dev/null
 mkdir -p /dev/pts; mount -t devpts devpts /dev/pts
 mount -o remount,rw /
-finish() { echo "FIRST-BOOT: $1"; sync; mount -o remount,ro /; echo b >/proc/sysrq-trigger; sleep 9; }
+finish() { echo "FIRST-BOOT: $1"; sync; mount -o remount,ro /; echo b >/proc/sysrq-trigger; reboot -ff; sleep 9; }
 /debootstrap/debootstrap --second-stage || { tail -30 /debootstrap/debootstrap.log; finish FAILED-base; }
 rm -f /etc/apt/sources.list
 mkdir -p /etc/apt/sources.list.d; mv /ubuntu.sources /etc/apt/sources.list.d/
@@ -37,6 +37,6 @@ echo "127.0.0.1 localhost pinkbuntu" >/etc/hosts
 touch /home/luna/.hushlogin
 chown -R luna:luna /home/luna
 systemctl set-default multi-user.target
-systemctl enable systemd-networkd systemd-resolved 2>/dev/null
+sh /usr/share/pinx/services.sh 2>/dev/null
 rm -f /first-boot.sh
 finish OK

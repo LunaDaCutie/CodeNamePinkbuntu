@@ -1,0 +1,9 @@
+[Unit]
+Description=Use the last chosen power mode
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/pinx-power restore
+
+[Install]
+WantedBy=multi-user.target

@@ -12,14 +12,15 @@ SCANNER ?= wayland-scanner
 XDG = $(B)/xdg-shell-protocol.h
 HDR = $(wildcard src/*.h)
 
-$(B)/pinx: src/pinx.c src/paint-x11.c src/draw.c src/menu.c $(HDR)
+$(B)/pinx: src/pinx.c src/paint-x11.c src/draw.c src/panel.c src/menu.c \
+		$(HDR)
 	@mkdir -p $(B)
 	$(CC) $(CFLAGS) $(WARN) $(call PKG,--cflags $(XPKGS)) $(LDFLAGS) -o $@ \
 		$(filter %.c,$^) $(call PKG,--libs $(XPKGS)) -lm
 
 wayland: $(B)/pinx-wayland
 $(B)/pinx-wayland: src/pinx-wayland.c src/paint-wayland.c src/draw.c \
-		src/menu.c $(HDR) $(XDG)
+		src/panel.c src/menu.c $(HDR) $(XDG)
 	$(CC) $(CFLAGS) $(WARN) -DWLR_USE_UNSTABLE \
 		$(call PKG,--cflags $(WPKGS)) $(LDFLAGS) -o $@ \
 		$(filter %.c,$^) $(call PKG,--libs $(WPKGS)) -lm

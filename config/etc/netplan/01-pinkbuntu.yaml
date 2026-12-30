@@ -1,0 +1,4 @@
+# NetworkManager looks after wired and Wi-Fi.
+network:
+  version: 2
+  renderer: NetworkManager

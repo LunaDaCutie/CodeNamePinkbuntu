@@ -18,7 +18,12 @@ PKGS="$PKGS xserver-xorg-video-ati xserver-xorg-video-amdgpu
  xserver-xorg-video-vesa xserver-xorg-legacy"
 # Wayland mode, network, and what release upgrades need.
 PKGS="$PKGS libwlroots-0.19 xwayland systemd-resolved ca-certificates sudo
- ubuntu-release-upgrader-core"
+ ubuntu-release-upgrader-core network-manager wpasupplicant wireless-regdb
+ polkitd netplan.io"
+# The browser's engine.
+PKGS="$PKGS netsurf-gtk"
+# Documents and spreadsheets; opens and saves Word and Excel files.
+PKGS="$PKGS abiword gnumeric"
 . /etc/os-release
 mkdir -p "$V/debs"
 

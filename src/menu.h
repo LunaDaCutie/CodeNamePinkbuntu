@@ -24,7 +24,8 @@ struct menu {
 	struct wlr_scene_buffer *node; /* Wayland picture */
 };
 
-enum { MENU_APPS, MENU_PLACES, MENU_SYSTEM, MENU_COUNT };
+/* MENU_NET hangs from the network icon, apart from the titled ones. */
+enum { MENU_APPS, MENU_PLACES, MENU_SYSTEM, MENU_COUNT, MENU_NET = MENU_COUNT };
 
 struct menu *menu_build(int which, bool nested);
 void menu_free(struct menu *m);

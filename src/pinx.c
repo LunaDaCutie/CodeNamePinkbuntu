@@ -27,6 +27,7 @@
 
 #include "draw.h"
 #include "menu.h"
+#include "panel.h"
 #include "paint-x11.h"
 
 #define NWS 4
@@ -106,16 +107,14 @@ static struct {
 	Time click;
 	struct client *click_c;
 
-	int menu_x[MENU_COUNT + 1], menu_open;
+	struct top bar;
+	int menu_open;
 	struct menu *menus[2];
 	struct client *shown_task[MAXC];
 	int ntasks, task_x, task_w, ws_x;
 } S;
 
 static volatile sig_atomic_t stop;
-
-static const char *menu_names[MENU_COUNT] = { "Applications", "Places",
-	"System" };
 
 /* ---- helpers ---- */
 
@@ -237,36 +236,8 @@ static bool shown(struct client *c) {
 /* ---- panels ---- */
 
 static void draw_top(void) {
-	int w = S.screen.w, x = 26;
-	cairo_t *cr = paint_begin(w, PANEL_H);
-	cairo_rectangle(cr, 0, 0, w, PANEL_H);
-	fill_bar(cr, w, PANEL_H);
-	set_col(cr, COL_LINE);
-	cairo_rectangle(cr, 0, PANEL_H - 1, w, 1);
-	cairo_fill(cr);
-	S.menu_x[0] = 0;
-	for (int i = 0; i < MENU_COUNT; i++) {
-		int tw = text_width(menu_names[i], false);
-		int end = x + tw + 8;
-		if (S.menu_open == i) {
-			set_col(cr, COL_ACCENT);
-			cairo_rectangle(cr, S.menu_x[i], 0, end - S.menu_x[i],
-				PANEL_H - 1);
-			cairo_fill(cr);
-		}
-		text(cr, x, PANEL_H / 2.0, tw + 2,
-			S.menu_open == i ? 0xFFFFFF : COL_TEXT, false, menu_names[i]);
-		S.menu_x[i + 1] = end;
-		x = end + 8;
-	}
-	logo(cr, 14, 12, S.menu_open == MENU_APPS);
-	char buf[64];
-	time_t now = time(NULL);
-	struct tm tm;
-	localtime_r(&now, &tm);
-	strftime(buf, sizeof(buf), "%a %d %b, %H:%M", &tm);
-	int tw = text_width(buf, false);
-	text(cr, w - tw - 10, PANEL_H / 2.0, tw + 2, COL_TEXT, false, buf);
+	cairo_t *cr = paint_begin(S.screen.w, PANEL_H);
+	panel_draw_top(cr, S.screen.w, S.menu_open, &S.bar);
 	paint_end(cr, S.top);
 }
 
@@ -1004,7 +975,10 @@ static void unmanage(struct client *c, bool alive) {
 		end_grab();
 	}
 	S.click_c = S.click_c == c ? NULL : S.click_c;
-	S.cycling = S.cycling == c ? NULL : S.cycling;
+	if (S.cycling == c) { /* closed during Alt+Tab: give the keyboard back */
+		S.cycling = NULL;
+		XUngrabKeyboard(S.dpy, CurrentTime);
+	}
 	S.ntasks = 0; /* the drawn window list may hold c */
 	if (alive) {
 		long wm[2] = { WithdrawnState, None };
@@ -1130,7 +1104,7 @@ static void open_menu(int which) {
 	}
 	S.menus[0] = menu_build(which, S.no_power);
 	S.menu_open = which;
-	place_menu(S.menus[0], S.screen.x + S.menu_x[which], S.screen.y + PANEL_H);
+	place_menu(S.menus[0], S.screen.x + panel_menu_x(&S.bar, which), S.screen.y + PANEL_H);
 	redraw_panels();
 }
 
@@ -1192,12 +1166,7 @@ static int menu_at(int x, int y, int *row) {
 static int top_menu_at(int x, int y) {
 	x -= S.screen.x;
 	y -= S.screen.y;
-	for (int i = 0; i < MENU_COUNT && y >= 0 && y < PANEL_H; i++) {
-		if (x >= S.menu_x[i] && x < S.menu_x[i + 1]) {
-			return i;
-		}
-	}
-	return -1;
+	return y < 0 || y >= PANEL_H ? -1 : panel_menu_at(&S.bar, x);
 }
 
 static void menu_motion(int x, int y) {
@@ -1245,14 +1214,14 @@ static void menu_key(KeySym sym) {
 		if (!level && S.menus[1]) {
 			menu_hover(1, 0);
 		} else {
-			open_menu((S.menu_open + 1) % MENU_COUNT);
+			open_menu((S.menu_open + 1) % (MENU_NET + 1));
 		}
 		break;
 	case XK_Left:
 		if (level) {
 			menu_hover(1, -1);
 		} else {
-			open_menu((S.menu_open + MENU_COUNT - 1) % MENU_COUNT);
+			open_menu((S.menu_open + MENU_NET) % (MENU_NET + 1));
 		}
 		break;
 	case XK_Return:
@@ -1299,6 +1268,16 @@ static void grab_keys(void) {
 	}
 }
 
+/* Ends Alt+Tab: the chosen window becomes the most recent one. */
+static void end_cycle(void) {
+	struct client *c = S.cycling;
+	S.cycling = NULL;
+	XUngrabKeyboard(S.dpy, CurrentTime);
+	if (c) {
+		focus_client(c, true);
+	}
+}
+
 static void cycle_windows(bool back) {
 	struct client *c = S.cycling ? S.cycling : S.focus;
 	int i = -1;
@@ -1314,6 +1293,14 @@ static void cycle_windows(bool back) {
 		if (shown(S.mru[i])) {
 			S.cycling = S.mru[i];
 			focus_client(S.cycling, false);
+			/* On a busy PC Alt may be up already; we would never hear of it. */
+			Window r, w;
+			int rx, ry, wx, wy;
+			unsigned held = 0;
+			XQueryPointer(S.dpy, S.root, &r, &w, &rx, &ry, &wx, &wy, &held);
+			if (!(held & ALT)) {
+				end_cycle();
+			}
 			return;
 		}
 	}
@@ -1359,10 +1346,7 @@ static void on_key(XKeyEvent *e) {
 static void on_key_release(XKeyEvent *e) {
 	KeySym sym = XkbKeycodeToKeysym(S.dpy, e->keycode, 0, 0);
 	if (S.cycling && (sym == XK_Alt_L || sym == XK_Alt_R || sym == XK_Meta_L)) {
-		struct client *c = S.cycling;
-		S.cycling = NULL;
-		XUngrabKeyboard(S.dpy, CurrentTime);
-		focus_client(c, true);
+		end_cycle();
 	}
 }
 
@@ -1408,6 +1392,9 @@ static void bottom_press(int x) {
 
 static void on_button(XButtonEvent *e) {
 	S.now = e->time;
+	if (S.cycling && !(e->state & ALT)) {
+		end_cycle();
+	}
 	if (S.menu_open >= 0) {
 		menu_button(e->button, e->x_root, e->y_root);
 		return;
@@ -1802,6 +1789,7 @@ int main(void) {
 	setenv("PINX_SESSION", "X11", 1);
 	init();
 
+	int net = net_watch();
 	while (!stop && !S.quit) {
 		while (!S.quit && XPending(S.dpy)) {
 			XEvent e;
@@ -1817,9 +1805,14 @@ int main(void) {
 		if (S.quit || XEventsQueued(S.dpy, QueuedAlready)) {
 			continue;
 		}
-		/* Sleep until something happens or the clock changes. */
-		struct pollfd p = { ConnectionNumber(S.dpy), POLLIN, 0 };
-		if (poll(&p, 1, (int)(60 - time(NULL) % 60) * 1000 + 50) == 0) {
+		/* Sleep until something happens, the network or the clock changes. */
+		struct pollfd p[] = { { ConnectionNumber(S.dpy), POLLIN, 0 },
+			{ net, POLLIN, 0 } }; /* poll skips net if it is -1 */
+		int got = poll(p, 2, (int)(60 - time(NULL) % 60) * 1000 + 50);
+		if (got > 0 && p[1].revents) {
+			net_drain(net);
+		}
+		if (got == 0 || (got > 0 && p[1].revents)) {
 			redraw_panels();
 		}
 	}

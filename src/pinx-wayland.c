@@ -42,6 +42,7 @@
 
 #include "draw.h"
 #include "menu.h"
+#include "panel.h"
 #include "paint-wayland.h"
 
 #define NWS 4
@@ -139,16 +140,13 @@ static struct {
 	double scale;
 	struct owner own_top, own_bottom, own_menu;
 	struct wlr_scene_buffer *top, *bottom;
-	int menu_x[MENU_COUNT + 1];
+	struct top bar;
 	struct view *task_view[MAX_TASKS];
 	int ntasks, task_x, task_w, ws_x;
 
 	int menu_open; /* -1 when closed */
 	struct menu *menus[2];
 } S;
-
-static const char *menu_names[MENU_COUNT] = { "Applications", "Places",
-	"System" };
 
 /* Listeners on global objects; wlroots wants them gone before teardown. */
 static struct wl_listener globals[24];
@@ -211,37 +209,9 @@ static bool shown(struct view *v) {
 }
 
 static void draw_top(void) {
-	int w = S.screen.width, x = 26;
-	cairo_t *cr = paint_begin(w, PANEL_H, S.scale);
-	cairo_rectangle(cr, 0, 0, w, PANEL_H);
-	fill_bar(cr, w, PANEL_H);
-	set_col(cr, COL_LINE);
-	cairo_rectangle(cr, 0, PANEL_H - 1, w, 1);
-	cairo_fill(cr);
-	S.menu_x[0] = 0;
-	for (int i = 0; i < MENU_COUNT; i++) {
-		int tw = text_width(menu_names[i], false);
-		int end = x + tw + 8;
-		if (S.menu_open == i) {
-			set_col(cr, COL_ACCENT);
-			cairo_rectangle(cr, S.menu_x[i], 0, end - S.menu_x[i],
-				PANEL_H - 1);
-			cairo_fill(cr);
-		}
-		text(cr, x, PANEL_H / 2.0, tw + 2,
-			S.menu_open == i ? 0xFFFFFF : COL_TEXT, false, menu_names[i]);
-		S.menu_x[i + 1] = end;
-		x = end + 8;
-	}
-	logo(cr, 14, 12, S.menu_open == MENU_APPS);
-	char buf[64];
-	time_t now = time(NULL);
-	struct tm tm;
-	localtime_r(&now, &tm);
-	strftime(buf, sizeof(buf), "%a %d %b, %H:%M", &tm);
-	int tw = text_width(buf, false);
-	text(cr, w - tw - 10, PANEL_H / 2.0, tw + 2, COL_TEXT, false, buf);
-	paint_end(cr, S.top, w, PANEL_H);
+	cairo_t *cr = paint_begin(S.screen.width, PANEL_H, S.scale);
+	panel_draw_top(cr, S.screen.width, S.menu_open, &S.bar);
+	paint_end(cr, S.top, S.screen.width, PANEL_H);
 }
 
 static void draw_bottom(void) {
@@ -1326,7 +1296,7 @@ static void open_menu(int which) {
 	close_menu();
 	S.menus[0] = menu_build(which, S.nested);
 	S.menu_open = which;
-	place_menu(S.menus[0], S.screen.x + S.menu_x[which],
+	place_menu(S.menus[0], S.screen.x + panel_menu_x(&S.bar, which),
 		S.screen.y + PANEL_H);
 	wlr_seat_pointer_clear_focus(S.seat);
 	redraw_panels();
@@ -1393,15 +1363,7 @@ static int menu_at(int *row) {
 
 static int top_menu_at(void) {
 	double x = S.cursor->x - S.screen.x, y = S.cursor->y - S.screen.y;
-	if (y < 0 || y >= PANEL_H) {
-		return -1;
-	}
-	for (int i = 0; i < MENU_COUNT; i++) {
-		if (x >= S.menu_x[i] && x < S.menu_x[i + 1]) {
-			return i;
-		}
-	}
-	return -1;
+	return y < 0 || y >= PANEL_H ? -1 : panel_menu_at(&S.bar, (int)x);
 }
 
 static void menu_motion(void) {
@@ -1430,14 +1392,14 @@ static void menu_key(xkb_keysym_t sym) {
 		if (!level && S.menus[1]) {
 			menu_hover(1, 0);
 		} else {
-			open_menu((S.menu_open + 1) % MENU_COUNT);
+			open_menu((S.menu_open + 1) % (MENU_NET + 1));
 		}
 		break;
 	case XKB_KEY_Left:
 		if (level) {
 			menu_hover(1, -1);
 		} else {
-			open_menu((S.menu_open + MENU_COUNT - 1) % MENU_COUNT);
+			open_menu((S.menu_open + MENU_NET) % (MENU_NET + 1));
 		}
 		break;
 	case XKB_KEY_Return:
@@ -2080,6 +2042,14 @@ static struct wlr_renderer *pick_renderer(void) {
 	return r;
 }
 
+static int on_net(int fd, uint32_t mask, void *data) {
+	(void)mask;
+	(void)data;
+	net_drain(fd);
+	redraw_panels();
+	return 0;
+}
+
 int main(int argc, char **argv) {
 	const char *startup = NULL;
 	int c;
@@ -2184,6 +2154,10 @@ int main(int argc, char **argv) {
 	wl_event_loop_add_signal(S.loop, SIGTERM, on_signal, NULL);
 	S.clock = wl_event_loop_add_timer(S.loop, on_clock, NULL);
 	on_clock(NULL);
+	int net = net_watch();
+	if (net >= 0) {
+		wl_event_loop_add_fd(S.loop, net, WL_EVENT_READABLE, on_net, NULL);
+	}
 
 	const char *socket = wl_display_add_socket_auto(S.dpy);
 	int ret = 0;

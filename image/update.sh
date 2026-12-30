@@ -17,6 +17,7 @@ cat >"$P/update.sh" <<X
 apt-get clean
 cp -r --no-preserve=ownership /mnt/files/. /
 sh /usr/share/pinx/brand.sh
+sh /usr/share/pinx/services.sh
 /usr/lib/x86_64-linux-gnu/glib-2.0/glib-compile-schemas /usr/share/glib-2.0/schemas
 printf '%s\\n' '[ -f ~/.bashrc ] && . ~/.bashrc' \
 	'[ "\$(tty)" = /dev/tty1 ] && exec pinx-session' >/home/luna/.bash_profile

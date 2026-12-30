@@ -2,6 +2,7 @@
 #include "menu.h"
 
 #include <dirent.h>
+#include <glib.h>
 #include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -226,6 +227,32 @@ static struct menu *build_system(bool no_power) {
 	} else if (!no_power && access("/usr/local/bin/pinx-wayland", X_OK) == 0) {
 		add(m, "Switch to Wayland", ACT_LOGOUT, "pinx-mode wayland");
 	}
+	struct menu *p = new_menu();
+	if (access("/sys/devices/system/cpu/cpufreq/policy0", F_OK) &&
+			access("/sys/firmware/acpi/platform_profile", F_OK)) {
+		add(p, "Not supported on this PC", ACT_NONE, NULL);
+	} else {
+		static const char *modes[][3] = {
+			{ "saver", "Power Saver", "pinx-power saver" },
+			{ "balanced", "Balanced", "pinx-power balanced" },
+			{ "performance", "Performance", "pinx-power performance" },
+		};
+		char now[32] = "balanced";
+		FILE *f = fopen("/var/lib/pinx/power", "r");
+		if (f) {
+			if (fscanf(f, "%31s", now) != 1) {
+				now[0] = 0;
+			}
+			fclose(f);
+		}
+		for (int i = 0; i < 3; i++) {
+			char label[64];
+			snprintf(label, sizeof(label), "%s%s", modes[i][1],
+				strcmp(now, modes[i][0]) ? "" : "  \u2713");
+			add(p, label, ACT_SPAWN, modes[i][2]);
+		}
+	}
+	add(m, "Power Mode", ACT_NONE, NULL)->sub = p;
 	/* Under WSL, these would stop the machine we are developing on. */
 	if (!no_power) {
 		struct menu *s = new_menu();
@@ -237,12 +264,113 @@ static struct menu *build_system(bool no_power) {
 	return m;
 }
 
+/* Splits off the next field of nmcli's terse output, undoing its "\\:". */
+static char *field(char **s) {
+	char *start = *s, *o = *s, *p = *s;
+	while (*p && *p != ':') {
+		if (*p == '\\' && p[1]) {
+			p++;
+		}
+		*o++ = *p++;
+	}
+	*s = *p ? p + 1 : p;
+	*o = 0;
+	return start;
+}
+
+static struct menu *build_network(void) {
+	struct menu *m = new_menu();
+	char *line = NULL;
+	size_t cap = 0;
+	bool wifi = false, radio = false;
+	FILE *f = popen("timeout 3 nmcli -t -f TYPE,STATE,CONNECTION device 2>/dev/null; "
+		"echo radio:$(timeout 3 nmcli -t radio wifi 2>/dev/null)", "r");
+	while (f && getline(&line, &cap, f) > 0) {
+		line[strcspn(line, "\n")] = 0;
+		char *p = line, *type = field(&p), *state = field(&p);
+		if (!strcmp(type, "ethernet")) {
+			char label[128];
+			snprintf(label, sizeof(label), "Wired: %s", state);
+			add(m, label, ACT_NONE, NULL);
+		} else if (!strcmp(type, "wifi")) {
+			wifi = true;
+		} else if (!strcmp(type, "radio")) {
+			radio = !strcmp(state, "enabled");
+		}
+	}
+	if (f) {
+		pclose(f);
+	}
+	f = wifi && radio ? popen("timeout 3 nmcli -t -f IN-USE,SIGNAL,SECURITY,SSID device "
+		"wifi list --rescan no 2>/dev/null", "r") : NULL;
+	int first = m->n;
+	char *leave = NULL; /* disconnects from the network in use */
+	while (f && getline(&line, &cap, f) > 0) {
+		line[strcspn(line, "\n")] = 0;
+		char *p = line, *used = field(&p), *signal = field(&p);
+		char *security = field(&p), *ssid = field(&p);
+		if (!*ssid || m->n - first >= 15) {
+			continue; /* hidden network, or enough of them */
+		}
+		/*
+		 * Anyone nearby picks these names, so nothing in them may reach
+		 * the shell or the font code as it is.
+		 */
+		char *shown = g_utf8_make_valid(ssid, -1), *q = g_shell_quote(ssid);
+		char *label = g_strdup_printf("%.40s   %s%%%s%s", shown, signal,
+			*security && strcmp(security, "--") ? "  locked" : "",
+			*used == '*' ? "  \u2713" : "");
+		bool dup = false, on = *used == '*';
+		char *cmd = g_strdup_printf("pinx-net connect %s", q);
+		for (int i = first; i < m->n && !dup; i++) {
+			dup = !strcmp(m->items[i].cmd, cmd);
+		}
+		if (on && !leave) {
+			leave = g_strdup_printf("nmcli connection down id %s", q);
+		}
+		if (!dup) {
+			char *ok = g_utf8_make_valid(label, -1);
+			add(m, ok, on ? ACT_NONE : ACT_SPAWN_TERM, cmd);
+			g_free(ok);
+		}
+		g_free(cmd);
+		g_free(label);
+		g_free(q);
+		g_free(shown);
+	}
+	if (f) {
+		pclose(f);
+	}
+	free(line);
+	if (wifi && radio) {
+		if (m->n == first) {
+			add(m, "No Wi-Fi networks found", ACT_NONE, NULL);
+		}
+		if (leave) {
+			add(m, "Disconnect Wi-Fi", ACT_SPAWN, leave);
+		}
+		add(m, "Search Again", ACT_SPAWN, "nmcli device wifi rescan");
+	}
+	if (wifi) {
+		add(m, radio ? "Turn Wi-Fi Off" : "Turn Wi-Fi On", ACT_SPAWN,
+			radio ? "nmcli radio wifi off" : "nmcli radio wifi on");
+	}
+	g_free(leave);
+	if (!m->n) {
+		add(m, "No network device found", ACT_NONE, NULL);
+	}
+	add(m, "Network Settings", ACT_SPAWN_TERM, "nmtui");
+	return m;
+}
+
 struct menu *menu_build(int which, bool no_power) {
 	switch (which) {
 	case MENU_APPS:
 		return build_apps();
 	case MENU_PLACES:
 		return build_places();
+	case MENU_NET:
+		return build_network();
 	default:
 		return build_system(no_power);
 	}

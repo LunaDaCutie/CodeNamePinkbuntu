@@ -1,0 +1,37 @@
+#!/bin/sh
+# pinx-power                               print the power mode
+# pinx-power saver|balanced|performance    switch, also for the next start
+# pinx-power restore                       at start: use the last mode again
+sys="${PINX_SYS:-/sys}"; state="${PINX_STATE:-/var/lib/pinx}/power"
+mode="$1"
+[ -n "$mode" ] || { cat "$state" 2>/dev/null || echo balanced; exit 0; }
+[ "$mode" = restore ] && { mode="$(cat "$state" 2>/dev/null)" || exit 0; }
+# gov: first one the CPU driver has. epp: hint for newer Intel and AMD CPUs.
+case "$mode" in
+saver) gov="powersave conservative" epp=power prof="low-power quiet" ;;
+balanced) gov="schedutil ondemand powersave" epp=balance_performance prof=balanced ;;
+performance) gov=performance epp=performance prof=performance ;;
+*) echo "usage: pinx-power [saver|balanced|performance]"; exit 1 ;;
+esac
+[ -n "$PINX_SYS" ] || [ "$(id -u)" = 0 ] || exec sudo -n /usr/local/bin/pinx-power "$mode"
+
+done=
+for p in "$sys"/devices/system/cpu/cpufreq/policy*; do
+	[ -e "$p/scaling_governor" ] || continue
+	for g in $gov; do
+		if grep -qw "$g" "$p/scaling_available_governors"; then
+			echo "$g" >"$p/scaling_governor" && done=1
+			break
+		fi
+	done
+	[ -e "$p/energy_performance_preference" ] &&
+		echo $epp 2>/dev/null >"$p/energy_performance_preference"
+done
+have="$sys/firmware/acpi/platform_profile"
+if [ -e "$have" ]; then
+	for x in $prof; do
+		grep -qw -- "$x" "${have}_choices" && echo "$x" >"$have" && done=1 && break
+	done
+fi
+[ -n "$done" ] || { echo "This PC has no power modes to switch."; exit 1; }
+mkdir -p "${state%/*}" && echo "$mode" >"$state"

@@ -1,0 +1,11 @@
+#!/bin/sh
+# Installs all updates, then moves to the next Ubuntu release if there is one.
+#   pinkbuntu-upgrade        asks before each step
+#   pinkbuntu-upgrade -y     asks nothing
+set -e
+yes=; view=
+[ "$1" = -y ] && yes=-y view="-f DistUpgradeViewNonInteractive"
+sudo apt-get update
+sudo apt-get $yes full-upgrade
+# shellcheck disable=SC2086 # two words on purpose
+sudo do-release-upgrade $view

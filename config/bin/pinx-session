@@ -6,6 +6,10 @@ log="$HOME/.pinx.log"
 # Slow PCs can get here before the graphics driver has finished loading.
 udevadm settle --timeout=20 2>/dev/null
 if [ "$(cat "$HOME/.config/pinx/mode" 2>/dev/null)" = wayland ]; then
+	# A newer Ubuntu may no longer have the libraries it was built with.
+	if ldd /usr/local/bin/pinx-wayland | grep -q 'not found'; then
+		export LD_LIBRARY_PATH=/usr/local/lib/pinx
+	fi
 	for try in 1 2 3; do
 		pinx-wayland >>"$log" 2>&1
 		code=$?

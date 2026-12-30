@@ -1,0 +1,2 @@
+# Switching the power mode never asks for a password.
+%sudo ALL=(root) NOPASSWD: /usr/local/bin/pinx-power
