@@ -6,12 +6,13 @@
 #define PINX_PAINT_X11_H
 
 #include <X11/Xlib.h>
-#include <cairo.h>
+#include <stdint.h>
+
+struct pen;
 
 void paint_init(Display *dpy);
-cairo_t *paint_begin(int w, int h);
-void paint_end(cairo_t *cr, Window win);
-/* Like paint_end, but keeps the picture and returns it. */
-Pixmap paint_keep(cairo_t *cr, Window win);
+struct pen *paint_begin(int w, int h);
+void paint_end(struct pen *p, Window win);
+unsigned long pixel(uint32_t rgb);
 
 #endif

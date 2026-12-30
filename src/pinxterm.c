@@ -31,6 +31,8 @@
 #include <unistd.h>
 #include <wchar.h>
 
+#include "fonts.h"
+
 #define FONT "Ubuntu Sans Mono:size=11"
 #define PAD 6
 #define HISTORY 2000
@@ -105,10 +107,7 @@ static struct {
 	int scr, w, h, cw, ch, ascent;
 	GC gc;
 	XftDraw *draw;
-	XftFont *font[2], *spare[8];
-	int nspare;
-	uint32_t missing[64];
-	int nmissing;
+	struct fonts fonts;
 	XIM im;
 	XIC ic;
 	bool focused, dirty, urgent;
@@ -968,49 +967,6 @@ static XftColor color(uint32_t c) {
 	return seen[i].x;
 }
 
-/* A font that has the character: ours, or another one on the system. */
-static XftFont *font_for(uint32_t u, bool bold) {
-	XftFont *f = T.font[bold];
-	if (u < 0x80 || XftCharExists(T.d, f, u)) {
-		return f;
-	}
-	for (int i = 0; i < T.nspare; i++) {
-		if (XftCharExists(T.d, T.spare[i], u)) {
-			return T.spare[i];
-		}
-	}
-	for (int i = 0; i < T.nmissing && i < 64; i++) {
-		if (T.missing[i] == u) {
-			return f;
-		}
-	}
-	if (T.nspare < 8) {
-		FcPattern *p = FcPatternCreate();
-		FcCharSet *s = FcCharSetCreate();
-		FcCharSetAddChar(s, u);
-		FcPatternAddCharSet(p, FC_CHARSET, s);
-		FcPatternAddInteger(p, FC_SPACING, FC_MONO);
-		FcPatternAddDouble(p, FC_PIXEL_SIZE, T.ch * .8);
-		FcPatternAddBool(p, FC_COLOR, FcFalse);
-		FcResult r;
-		FcPattern *m = XftFontMatch(T.d, T.scr, p, &r);
-		XftFont *n = m ? XftFontOpenPattern(T.d, m) : NULL;
-		if (m && !n) {
-			FcPatternDestroy(m);
-		}
-		FcCharSetDestroy(s);
-		FcPatternDestroy(p);
-		if (n && XftCharExists(T.d, n, u)) {
-			return T.spare[T.nspare++] = n;
-		}
-		if (n) {
-			XftFontClose(T.d, n);
-		}
-	}
-	T.missing[T.nmissing++ % 64] = u;
-	return f;
-}
-
 static struct line *line_at(int y) { /* what row y shows now */
 	return y < T.view ? &T.hist[(T.first + T.nhist - T.view + y) % HISTORY] :
 		&T.page[y - T.view];
@@ -1079,7 +1035,7 @@ static void draw_row(int y) {
 				}
 			}
 			if (c->ch != ' ' && !(c->at & TAIL)) {
-				XftFont *f = font_for(c->ch, k.at & BOLD);
+				XftFont *f = fonts_for(&T.fonts, c->ch, k.at & BOLD);
 				g[ng].font = f;
 				g[ng].glyph = XftCharIndex(T.d, f, c->ch);
 				g[ng].x = (short)(PAD + x * T.cw);
@@ -1610,21 +1566,6 @@ static void on_event(XEvent *e) {
 	}
 }
 
-static XftFont *open_font(const char *style) {
-	char name[256];
-	const char *f = getenv("PINXTERM_FONT");
-	snprintf(name, sizeof(name), "%s%s", f ? f : FONT, style);
-	XftFont *x = XftFontOpenName(T.d, T.scr, name);
-	if (!x) {
-		x = XftFontOpenName(T.d, T.scr, "monospace:size=11");
-	}
-	if (!x) {
-		fputs("pinxterm: no font found\n", stderr);
-		exit(1);
-	}
-	return x;
-}
-
 static void open_window(void) {
 	static char *names[] = { "WM_DELETE_WINDOW", "_NET_WM_PING", "WM_PROTOCOLS",
 		"_NET_WM_NAME", "UTF8_STRING", "CLIPBOARD", "TARGETS", "INCR",
@@ -1637,13 +1578,13 @@ static void open_window(void) {
 	XSetIOErrorHandler(on_xlost);
 	T.scr = DefaultScreen(T.d);
 	XInternAtoms(T.d, names, NATOMS, False, A);
-	T.font[0] = open_font("");
-	T.font[1] = open_font(":bold");
+	const char *font = getenv("PINXTERM_FONT");
+	fonts_open(&T.fonts, T.d, font ? font : FONT, 0, true);
 	XGlyphInfo g;
-	XftTextExtents8(T.d, T.font[0], (const FcChar8 *)"MMMMMMMMMM", 10, &g);
+	XftTextExtents8(T.d, T.fonts.main[0], (const FcChar8 *)"MMMMMMMMMM", 10, &g);
 	T.cw = limit((g.xOff + 5) / 10, 1, 200);
-	T.ascent = T.font[0]->ascent;
-	T.ch = limit(T.ascent + T.font[0]->descent, 1, 200);
+	T.ascent = T.fonts.main[0]->ascent;
+	T.ch = limit(T.ascent + T.fonts.main[0]->descent, 1, 200);
 	T.w = 100 * T.cw + 2 * PAD;
 	T.h = 28 * T.ch + 2 * PAD;
 

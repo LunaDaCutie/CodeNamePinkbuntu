@@ -1,0 +1,42 @@
+// The look: dark, square (see userChrome.css) and still.
+user_pref("toolkit.legacyUserProfileCustomizations.stylesheets", true);
+user_pref("extensions.activeThemeID", "firefox-compact-dark@mozilla.org");
+user_pref("layout.css.prefers-color-scheme.content-override", 0);
+user_pref("ui.prefersReducedMotion", 1);
+user_pref("toolkit.cosmeticAnimations.enabled", false);
+user_pref("general.smoothScroll", false);
+user_pref("image.animation_mode", "once");
+user_pref("browser.uidensity", 1);
+user_pref("browser.compactmode.show", true);
+user_pref("browser.tabs.inTitlebar", 0);
+user_pref("browser.tabs.hoverPreview.enabled", false);
+user_pref("sidebar.revamp", false);
+user_pref("browser.toolbars.bookmarks.visibility", "never");
+// Less memory and less work.
+user_pref("dom.ipc.processPrelaunch.enabled", false);
+user_pref("dom.ipc.processCount", 2);
+user_pref("network.process.enabled", false);
+user_pref("dom.ipc.keepProcessesAlive.privilegedabout", 0);
+user_pref("browser.sessionhistory.max_total_viewers", 1);
+user_pref("browser.cache.memory.capacity", 16384);
+user_pref("browser.tabs.unloadOnLowMemory", true);
+user_pref("browser.sessionstore.interval", 60000);
+user_pref("browser.sessionstore.restore_on_demand", true);
+user_pref("browser.sessionstore.restore_pinned_tabs_on_demand", true);
+user_pref("media.autoplay.default", 5);
+user_pref("network.prefetch-next", false);
+user_pref("network.dns.disablePrefetch", true);
+user_pref("network.http.speculative-parallel-limit", 0);
+user_pref("browser.urlbar.speculativeConnect.enabled", false);
+user_pref("browser.places.speculativeConnect.enabled", false);
+user_pref("browser.pagethumbnails.capturing_disabled", true);
+user_pref("browser.newtab.preload", false);
+user_pref("accessibility.force_disabled", 1);
+// Nothing we did not ask for.
+user_pref("browser.ml.enable", false);
+user_pref("browser.translations.enable", false);
+user_pref("browser.aboutwelcome.enabled", false);
+user_pref("browser.newtabpage.activity-stream.feeds.section.topstories", false);
+user_pref("browser.newtabpage.activity-stream.showSponsored", false);
+user_pref("browser.newtabpage.activity-stream.showSponsoredTopSites", false);
+user_pref("browser.newtabpage.activity-stream.showWeather", false);

@@ -2,6 +2,36 @@
 
 Newest first. Everything so far is a test version.
 
+## 0.4: square and flat (30 December 2026)
+
+**New**
+
+- A simpler look: square windows, flat colours, no rounded corners, gradients
+  or animations. Panels, menus, workspaces and shortcuts work as before. The
+  X11 desktop no longer needs the big drawing libraries it used.
+- PinxLight, a second browser for modern websites. It is Mozilla's Firefox ESR
+  with light settings and our dark pink square look, and `apt` updates it. With
+  one page open in 1 GB of RAM, the system uses about 120 MB less than with
+  plain Firefox. Many tabs or YouTube still fill 1 GB quickly.
+- The first start is one small window: user name, password and your city.
+  It knows 64,000 cities and sets the clock from yours, without internet.
+- A swap file of 500 MB, made on the first start, for when the RAM is full. It
+  is smaller or left out when the stick or card has too little space.
+
+**Better**
+
+- NoirGuard's service needs about 10 MB of RAM with its lists loaded, where it
+  took over 100 MB.
+- The login prompt says Pinkbuntu.
+
+**Fixed**
+
+- On some starts the kernel kept about 650 MB of RAM to itself, for a server
+  feature. With 1 GB that was slow at best, and sometimes the system did not
+  start at all. That feature is now off. 0.2 and 0.3 have this problem.
+- NoirGuard could not download its site and address lists when their one server
+  was down. It now tries three.
+
 ## 0.3: PinxTerm (30 December 2026)
 
 **New**

@@ -1,0 +1,8 @@
+# Take only PinxLight's engine from there; the rest comes from Ubuntu.
+Package: *
+Pin: origin packages.mozilla.org
+Pin-Priority: -1
+
+Package: firefox-esr
+Pin: origin packages.mozilla.org
+Pin-Priority: 1000

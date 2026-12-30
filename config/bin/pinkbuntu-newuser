@@ -1,8 +1,52 @@
 #!/bin/sh
-# First start: asks for a user name and password and makes that user. Runs on
-# the first console, before anyone can log in, and only until it has worked.
+# First start: asks for a user name, a password and a city, and makes that
+# user. Runs before anyone can log in, and only until it has worked. It shows
+# the window of pinx-setup, or asks here in text if there are no graphics.
 flag=/var/lib/pinx/need-user
 [ -e "$flag" ] && [ "$(id -u)" = 0 ] || exit 0
+
+# Says what is wrong with a user name, if anything.
+check() {
+	case "$1" in
+	[!a-z]* | *[!a-z0-9_-]*)
+		echo "Use small letters, numbers, - and _, starting with a letter."
+		return ;;
+	esac
+	[ ${#1} -le 32 ] || { echo "That is too long."; return; }
+	# An own user can only be here if the power went out halfway: go on.
+	id="$(id -u "$1" 2>/dev/null)"
+	if { [ -n "$id" ] && { [ "$id" -lt 1000 ] || [ "$id" -ge 60000 ]; }; } ||
+			{ [ -z "$id" ] && getent group "$1" >/dev/null; }; then
+		echo "The system uses that name itself. Pick another."
+	fi
+}
+make() { # name password
+	{ id "$1" >/dev/null 2>&1 || useradd -m -s /bin/bash "$1"; } &&
+		usermod -aG video,input,render,sudo,lpadmin "$1" &&
+		printf '%s:%s\n' "$1" "$2" | chpasswd
+}
+
+if [ "$1" = make ]; then # pinx-setup: name, password and zone on stdin
+	IFS= read -r name && IFS= read -r pass && IFS= read -r tz || exit 1
+	say="$(check "$name")"
+	[ -z "$say" ] || { echo "$say"; exit 1; }
+	[ -n "$name" ] && [ ${#pass} -ge 6 ] || exit 1
+	make "$name" "$pass" >&2 || exit 1
+	[ ! -f "/usr/share/zoneinfo/$tz" ] ||
+		ln -sf "/usr/share/zoneinfo/$tz" /etc/localtime
+	rm -f "$flag"
+	sync
+	exit 0
+fi
+
+set --
+! pinx-oldgma || set -- -config pinx-gma.conf
+for try in 1 2; do
+	xinit /usr/local/bin/pinx-setup -- /usr/bin/X :0 "$@" -nolisten tcp vt1 \
+		-keeptty >/var/log/pinx-setup.log 2>&1 </dev/null
+	[ -e "$flag" ] || exit 0
+	set --
+done
 trap '' INT QUIT TSTP
 dmesg -n 1 2>/dev/null
 kill -55 1 # SIGRTMIN+21: systemd stops printing its progress over this
@@ -14,20 +58,9 @@ while :; do
 	while :; do
 		printf '  User name: '
 		IFS= read -r name || exit 1
-		case "$name" in
-		"") continue ;;
-		[!a-z]* | *[!a-z0-9_-]*)
-			echo "  Use small letters, numbers, - and _, starting with a letter."
-			continue ;;
-		esac
-		[ ${#name} -le 32 ] || { echo "  That is too long."; continue; }
-		# An own user can only be here if the power went out halfway: go on.
-		id="$(id -u "$name" 2>/dev/null)"
-		if { [ -n "$id" ] && { [ "$id" -lt 1000 ] || [ "$id" -ge 60000 ]; }; } ||
-				{ [ -z "$id" ] && getent group "$name" >/dev/null; }; then
-			echo "  The system uses that name itself. Pick another."
-			continue
-		fi
+		[ -n "$name" ] || continue
+		say="$(check "$name")"
+		[ -z "$say" ] || { echo "  $say"; continue; }
 		break
 	done
 	stty -echo
@@ -43,9 +76,7 @@ while :; do
 		echo "  Those were not the same."
 	done
 	stty echo
-	if { id "$name" >/dev/null 2>&1 || useradd -m -s /bin/bash "$name"; } &&
-			usermod -aG video,input,render,sudo,lpadmin "$name" &&
-			printf '%s:%s\n' "$name" "$pass" | chpasswd; then
+	if make "$name" "$pass"; then
 		break
 	fi
 	printf '\n  That did not work. Try again.\n\n'

@@ -7,7 +7,7 @@ set -eo pipefail
 cd "$(dirname "$0")/.."
 D="$HOME/.local/share/customubuntu"; V="${VMDIR:-$D/vm}"; ROOT="$V/root"
 PKGS="linux-image-generic systemd-sysv dbus dbus-user-session libpam-systemd
- udev kmod libpangocairo-1.0-0 libxrandr2 xserver-xorg-core
+ udev kmod whiptail libpangocairo-1.0-0 libxrandr2 xserver-xorg-core
  xserver-xorg-input-libinput xserver-xorg-video-intel xinit xauth libxft2
  thunar humanity-icon-theme gsettings-desktop-schemas tzdata
  fastfetch fonts-ubuntu xkb-data libgl1-mesa-dri iproute2 less"
@@ -23,6 +23,8 @@ PKGS="$PKGS libwlroots-0.19 xwayland systemd-resolved ca-certificates sudo
  polkitd netplan.io"
 # The browser's engine.
 PKGS="$PKGS netsurf-gtk"
+# PinxLight's engine, straight from Mozilla: Ubuntu only has it as a snap.
+PKGS="$PKGS firefox-esr"
 # USB Wi-Fi sticks the stock set misses; some first show up as a CD drive.
 PKGS="$PKGS firmware-carl9170 usb-modeswitch"
 # Documents and spreadsheets; opens and saves Word and Excel files.
@@ -55,21 +57,32 @@ done
 . /etc/os-release
 mkdir -p "$V/debs"
 
-# Its own fresh package lists, so an outdated PC does not matter.
-apt_() { apt-get -o Dir::State="$V/apt" -o Dir::State::status="$V/empty" \
-	-o Dir::Cache="$V/apt/cache" -o Debug::NoLocking=1 "$@"; }
+# Its own fresh package lists, so an outdated PC does not matter, and only the
+# sources the image itself will use.
+cat >"$V/apt.conf" <<X
+Dir::State "$V/apt";
+Dir::State::status "$V/empty";
+Dir::Cache "$V/apt/cache";
+Dir::Etc::SourceList "/dev/null";
+Dir::Etc::SourceParts "$V/apt/sources";
+Dir::Etc::PreferencesParts "$PWD/config/etc/apt/preferences.d";
+Debug::NoLocking "1";
+X
+apt_() { APT_CONFIG="$V/apt.conf" apt-get "$@"; }
 
 unpack() {
 	[ -e "$ROOT" ] && { echo "remove $ROOT first"; exit 1; }
-	: >"$V/empty"; mkdir -p "$V/apt/lists/partial" "$V/apt/cache/archives/partial"
+	: >"$V/empty"; mkdir -p "$V/apt/lists/partial" "$V/apt/cache/archives/partial" "$V/apt/sources"
+	sed "s/@NAME@/$VERSION_CODENAME/g" image/ubuntu.sources >"$V/ubuntu.sources"
+	cp "$V/ubuntu.sources" "$V/apt/sources/"
+	sed "s|/etc/apt/keyrings|$PWD/config&|" config/etc/apt/sources.list.d/mozilla.sources \
+		>"$V/apt/sources/mozilla.sources"
 	apt_ update -qq
 	( # everything the desktop needs, resolved as if nothing were installed
 		cd "$V/debs"
 		apt_ -s install \
 			--no-install-recommends $PKGS | awk '/^Inst/{print $2}' \
-			| xargs -P 6 -n 20 apt-get -o Dir::State="$V/apt" \
-			-o Dir::State::status="$V/empty" -o Dir::Cache="$V/apt/cache" \
-			download -qq
+			| APT_CONFIG="$V/apt.conf" xargs -P 6 -n 20 apt-get download -qq
 	) &
 	local dl=$!
 	(cd "$V" && apt-get download -qq debootstrap && dpkg-deb -x debootstrap_*.deb tool)
@@ -80,8 +93,7 @@ unpack() {
 	wait $dl
 	cp "$V"/debs/*.deb "$ROOT/var/cache/apt/archives/"
 	mkdir -p "$ROOT/var/lib/apt/lists"
-	cp "$V"/apt/lists/*ubuntu* "$ROOT/var/lib/apt/lists/" 2>/dev/null || true
-	sed "s/@NAME@/$VERSION_CODENAME/g" image/ubuntu.sources >"$V/ubuntu.sources"
+	cp "$V"/apt/lists/*_dists_* "$ROOT/var/lib/apt/lists/" 2>/dev/null || true
 
 	dpkg-deb -x "$V"/debs/humanity-icon-theme_*.deb "$V/hum"
 	sh image/theme.sh "$ROOT" "$V/hum/usr/share/icons"

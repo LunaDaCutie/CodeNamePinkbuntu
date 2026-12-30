@@ -1,5 +1,6 @@
 #!/bin/sh
-# First start from a flashed stick or card: makes the system use all of it.
+# First start from a flashed stick or card: makes the system use all of it, and
+# adds a swap file for when the RAM is full.
 flag=/var/lib/pinx/need-grow
 [ -e "$flag" ] && [ "$(id -u)" = 0 ] || exit 0
 part="$(basename "$(readlink -f "$(findmnt -no SOURCE /)")")"
@@ -7,4 +8,19 @@ n="$(cat "/sys/class/block/$part/partition")" || exit 1
 disk="$(basename "$(dirname "$(readlink -f "/sys/class/block/$part")")")"
 echo ', +' | sfdisk --no-reread --force -N "$n" "/dev/$disk"
 partx -u --nr "$n" "/dev/$disk"
-resize2fs "/dev/$part" && rm -f "$flag"
+resize2fs "/dev/$part" || exit 1
+
+free="$(df -Pm / | awk 'END { print $4 }')"
+size=500
+[ "$free" -ge 1200 ] || size=200 # a 4 GB stick has little room left
+[ "$free" -ge 500 ] || size=0
+swap=/swapfile
+if [ $size -gt 0 ] && [ ! -e "$swap" ]; then
+	if fallocate -l "${size}M" "$swap" && chmod 600 "$swap" &&
+			mkswap "$swap" && swapon "$swap"; then
+		echo "$swap none swap sw,nofail 0 0" >>/etc/fstab
+	else
+		rm -f "$swap"
+	fi
+fi
+rm -f "$flag"

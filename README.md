@@ -6,15 +6,19 @@ A light, dark pink desktop for old netbooks, on a small Ubuntu 26.04 base.
 It has the classic two-panel layout of Ubuntu 11.x. Goals: idle under 1 GB of
 RAM and usable on an Intel Atom N455 with GMA 3150 graphics.
 
-The desktop is one small X11 window manager with the panels built in and no
-compositor. Newer PCs can use the optional Wayland mode instead: System >
+The desktop is one small X11 window manager with the panels built in: square,
+flat windows, no animations and no compositor. Newer PCs can use the optional Wayland mode instead: System >
 Switch to Wayland, or `pinx-mode wayland`. The first, Wayland-only version is
 kept under the tag `wayland-version`.
 
 Work in progress. The desktop is called Pinx.
 
+![The desktop on 1 GB of RAM at 1024x600](screenshot-vm.png)
+![Files and the Applications menu](screenshot-folders.png)
+![The first start asks for a name, a password and a city](screenshot-setup.png)
+
 - `src/` the window manager and panels, `pinx` (X11) and `pinx-wayland`
-- `config/` terminal, shell, fetch and GTK theme
+- `config/` shell, browsers, fetch and GTK theme
 - `logo/` the logo and its ASCII art
 - `wallpapers/` classic Ubuntu wallpapers in pink, see `CREDITS.md` there
 - `image/` builds and runs a test disk in QEMU
@@ -40,7 +44,8 @@ Download the image from the
 
 There is no installer. The image becomes the whole system disk: write it to a
 stick or card of 4 GB or more, start the PC from it, and it grows to fill all
-the space on the first start. This erases what was on the stick or card.
+the space on the first start. This erases what was on the stick or card. The
+first start also makes a 500 MB swap file on it, if there is room.
 
 - Rufus: pick the `.img` file, and "DD Image" if it asks
 - balenaEtcher, Popsicle (System76): pick the `.img` file and flash
@@ -71,7 +76,10 @@ ready-made image has NoirGuard added this way.
   can switch.
 - Web: a small browser (the NetSurf engine) that searches with FrogFind. Pages
   that need modern JavaScript will not work in it.
-  The project page opens at login; `touch ~/.config/pinx/no-welcome` stops that.
+- Modern web: PinxLight. It is Mozilla's own Firefox ESR, unchanged, with our
+  settings and dark pink square look. `apt` keeps it up to date. It is much
+  heavier than the small browser; on a PC with 1 GB of RAM, keep few tabs open.
+- The project page opens at login; `touch ~/.config/pinx/no-welcome` stops that.
 - 3D test: System Tools > Graphics Benchmark runs glmark2 and says whether the
   graphics chip or the CPU does the drawing.
 - Protection: NoirGuard blocks known-bad sites and scans files. It starts with
@@ -89,10 +97,12 @@ new one is out, run `pinkbuntu-upgrade`. It installs all updates first, then
 moves to the new release. The name, desktop and settings stay. Tried for real
 from 26.04 to 26.10, in both display modes.
 
-The first start asks you to make a user and a password. There is no automatic
-login and no default password, and `sudo` asks for yours.
+The first start shows one small window that asks for a user name, a password
+and your city, which sets the clock. There is no automatic login and no default
+password, and `sudo` asks for yours.
 
 Not affiliated with or endorsed by Canonical. Ubuntu is a trademark of
-Canonical Ltd.
+Canonical Ltd. Firefox is a trademark of the Mozilla Foundation. City names
+come from [GeoNames](https://www.geonames.org) (CC BY 4.0).
 
 What changed: [CHANGELOG.md](CHANGELOG.md). License and warranty: [LICENSE](LICENSE).

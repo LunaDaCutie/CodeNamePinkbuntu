@@ -2,8 +2,8 @@
 #include "menu.h"
 
 #include <dirent.h>
-#include <glib.h>
 #include <limits.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -278,6 +278,36 @@ static char *field(char **s) {
 	return start;
 }
 
+__attribute__((format(printf, 1, 2)))
+static char *print(const char *fmt, ...) {
+	char *s;
+	va_list ap;
+	va_start(ap, fmt);
+	if (vasprintf(&s, fmt, ap) < 0) {
+		abort();
+	}
+	va_end(ap);
+	return s;
+}
+
+/* 'name', with each ' inside written as '\'' */
+static char *shell_quote(const char *s) {
+	char *out = malloc(4 * strlen(s) + 3), *o = out;
+	if (!out) {
+		abort();
+	}
+	*o++ = '\'';
+	for (; *s; s++) {
+		if (*s == '\'') {
+			o = stpcpy(o, "'\\''");
+		} else {
+			*o++ = *s;
+		}
+	}
+	strcpy(o, "'");
+	return out;
+}
+
 static struct menu *build_network(void) {
 	struct menu *m = new_menu();
 	char *line = NULL;
@@ -317,29 +347,26 @@ static struct menu *build_network(void) {
 		}
 		/*
 		 * Anyone nearby picks these names, so nothing in them may reach
-		 * the shell or the font code as it is.
+		 * the shell as it is. (Drawing copes with broken text.)
 		 */
-		char *shown = g_utf8_make_valid(ssid, -1), *q = g_shell_quote(ssid);
-		char *label = g_strdup_printf("%.40s   %s%%%s%s", shown, signal,
-			*security && strcmp(security, "--") ? "  locked" : "",
-			*used == '*' ? "  \u2713" : "");
 		bool dup = false, on = *used == '*';
-		char *cmd = g_strdup_printf("pinx-net connect %s", q);
+		char *q = shell_quote(ssid);
+		char *label = print("%.40s   %s%%%s%s", ssid, signal,
+			*security && strcmp(security, "--") ? "  locked" : "",
+			on ? "  \u2713" : "");
+		char *cmd = print("pinx-net connect %s", q);
 		for (int i = first; i < m->n && !dup; i++) {
 			dup = !strcmp(m->items[i].cmd, cmd);
 		}
 		if (on && !leave) {
-			leave = g_strdup_printf("nmcli connection down id %s", q);
+			leave = print("nmcli connection down id %s", q);
 		}
 		if (!dup) {
-			char *ok = g_utf8_make_valid(label, -1);
-			add(m, ok, on ? ACT_NONE : ACT_SPAWN_TERM, cmd);
-			g_free(ok);
+			add(m, label, on ? ACT_NONE : ACT_SPAWN_TERM, cmd);
 		}
-		g_free(cmd);
-		g_free(label);
-		g_free(q);
-		g_free(shown);
+		free(cmd);
+		free(label);
+		free(q);
 	}
 	if (f) {
 		pclose(f);
@@ -358,7 +385,7 @@ static struct menu *build_network(void) {
 		add(m, radio ? "Turn Wi-Fi Off" : "Turn Wi-Fi On", ACT_SPAWN,
 			radio ? "nmcli radio wifi off" : "nmcli radio wifi on");
 	}
-	g_free(leave);
+	free(leave);
 	if (broadcom) {
 		add(m, "Install Broadcom Wi-Fi Driver", ACT_SPAWN_TERM,
 			"pinx-broadcom install");

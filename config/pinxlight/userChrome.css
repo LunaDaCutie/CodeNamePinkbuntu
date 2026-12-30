@@ -1,0 +1,49 @@
+/* PinxLight: the browser's own parts in Pinx's colours, flat and square. */
+:root {
+  --bg: #30151f; --deep: #1c0c14; --line: #72243e; --fg: #f4c0d1;
+  --pink: #d4537e;
+  --toolbox-bgcolor: var(--bg) !important;
+  --toolbox-bgcolor-inactive: var(--bg) !important;
+  --toolbox-textcolor: var(--fg) !important;
+  --lwt-accent-color: var(--bg) !important;
+  --lwt-text-color: var(--fg) !important;
+  --toolbar-bgcolor: var(--bg) !important;
+  --toolbar-color: var(--fg) !important;
+  --toolbar-field-background-color: var(--deep) !important;
+  --toolbar-field-color: var(--fg) !important;
+  --toolbar-field-border-color: var(--line) !important;
+  --toolbar-field-focus-background-color: var(--deep) !important;
+  --toolbar-field-focus-color: var(--fg) !important;
+  --toolbar-field-focus-border-color: var(--pink) !important;
+  --toolbarbutton-icon-fill: var(--fg) !important;
+  --toolbarbutton-hover-background: #5e2a40 !important;
+  --tab-selected-bgcolor: #9c2f57 !important;
+  --tab-selected-textcolor: #ffffff !important;
+  --arrowpanel-background: #2b1420 !important;
+  --arrowpanel-color: var(--fg) !important;
+  --arrowpanel-border-color: var(--line) !important;
+  --sidebar-background-color: #2b1420 !important;
+  --sidebar-text-color: var(--fg) !important;
+  --focus-outline-color: var(--pink) !important;
+  --color-accent-primary: var(--pink) !important;
+  --urlbarView-highlight-background: var(--pink) !important;
+  --urlbarView-highlight-color: #ffffff !important;
+  accent-color: var(--pink);
+}
+* {
+  border-radius: 0 !important; box-shadow: none !important;
+  text-shadow: none !important; transition: none !important;
+  animation-duration: 0s !important; backdrop-filter: none !important;
+}
+#navigator-toolbox { background-color: var(--bg) !important;
+  color: var(--fg) !important; border-bottom: 1px solid var(--line) !important; }
+.tab-background { border: 1px solid var(--line) !important; }
+.tab-background:is([selected], [multiselected]) {
+  background: #9c2f57 !important; border-color: var(--pink) !important; }
+#urlbar-background, .urlbar-background, .searchbar-textbox {
+  background-color: var(--deep) !important;
+  border: 1px solid var(--line) !important; }
+menupopup, panel { --panel-background: #2b1420 !important;
+  --panel-color: var(--fg) !important; --panel-border-color: var(--line) !important; }
+menupopup > :is(menu, menuitem)[_moz-menuactive] {
+  background-color: var(--pink) !important; color: #ffffff !important; }

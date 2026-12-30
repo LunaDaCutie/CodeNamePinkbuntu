@@ -41,13 +41,12 @@
 #include <xkbcommon/xkbcommon.h>
 
 #include "draw.h"
+#include "look.h"
 #include "menu.h"
 #include "panel.h"
 #include "paint-wayland.h"
 
-#define NWS 4
 #define MAX_TASKS 64
-#define WS_W 24
 
 /* What a scene node belongs to; stored in node.data. */
 enum kind { K_VIEW, K_TOP, K_BOTTOM, K_MENU, K_XPOPUP };
@@ -143,7 +142,7 @@ static struct {
 	struct wlr_scene_buffer *top, *bottom;
 	struct top bar;
 	struct view *task_view[MAX_TASKS];
-	int ntasks, task_x, task_w, ws_x;
+	struct bottom low;
 
 	int menu_open; /* -1 when closed */
 	struct menu *menus[2];
@@ -210,86 +209,25 @@ static bool shown(struct view *v) {
 }
 
 static void draw_top(void) {
-	cairo_t *cr = paint_begin(S.screen.width, PANEL_H, S.scale);
-	panel_draw_top(cr, S.screen.width, S.menu_open, &S.bar);
-	paint_end(cr, S.top, S.screen.width, PANEL_H);
+	struct pen *p = paint_begin(S.screen.width, PANEL_H, S.scale);
+	panel_draw_top(p, S.screen.width, S.menu_open, &S.bar);
+	paint_end(p, S.top, S.screen.width, PANEL_H);
 }
 
 static void draw_bottom(void) {
-	int w = S.screen.width;
-	cairo_t *cr = paint_begin(w, PANEL_H, S.scale);
-	cairo_rectangle(cr, 0, 0, w, PANEL_H);
-	fill_bar(cr, w, PANEL_H);
-	set_col(cr, COL_LINE);
-	cairo_rectangle(cr, 0, 0, w, 1);
-	cairo_fill(cr);
-
-	/* show desktop */
-	set_col(cr, COL_TEXT);
-	cairo_set_line_width(cr, 1.5);
-	cairo_rectangle(cr, 7, 6.5, 14, 10);
-	cairo_stroke(cr);
-	set_col(cr, COL_ACCENT);
-	cairo_rectangle(cr, 10, 19, 8, 1.5);
-	cairo_fill(cr);
-
-	S.ws_x = w - NWS * WS_W - 8;
-	S.task_x = 30;
-	S.ntasks = 0;
+	int w = S.screen.width, busy[NWS] = { 0 }, n = 0;
+	struct task t[MAX_TASKS];
 	struct view *v;
 	wl_list_for_each(v, &S.tasks, task) {
-		if (v->mapped && v->ws == S.ws && S.ntasks < MAX_TASKS) {
-			S.task_view[S.ntasks++] = v;
-		}
-	}
-	int room = S.ws_x - S.task_x - 10;
-	S.task_w = S.ntasks ? room / S.ntasks : 0;
-	if (S.task_w > 180) {
-		S.task_w = 180;
-	}
-	for (int i = 0; i < S.ntasks; i++) {
-		v = S.task_view[i];
-		int x = S.task_x + i * S.task_w;
-		bool act = v == S.focus;
-		set_col(cr, act ? COL_BUTTON : COL_PANEL_TOP);
-		cairo_rectangle(cr, x + .5, 3.5, S.task_w - 4, PANEL_H - 6);
-		cairo_fill_preserve(cr);
-		set_col(cr, act ? COL_ACCENT : COL_LINE);
-		cairo_set_line_width(cr, 1);
-		cairo_stroke(cr);
-		char label[256];
-		const char *t = v_title(v);
-		snprintf(label, sizeof(label), v->minimized ? "[%s]" : "%s", t);
-		/* snprintf may cut a character in half, which pango dislikes */
-		size_t n = strlen(label);
-		if (n == sizeof(label) - 1) {
-			while (n && ((unsigned char)label[n - 1] & 0xC0) == 0x80) {
-				n--;
-			}
-			label[n ? n - 1 : 0] = 0;
-		}
-		text(cr, x + 8, PANEL_H / 2.0 + .5, S.task_w - 18,
-			v->minimized ? COL_TEXT_DIM : COL_TEXT, false, label);
-	}
-
-	int busy[NWS] = { 0 };
-	wl_list_for_each(v, &S.tasks, task) {
 		busy[v->ws] += v->mapped;
-	}
-	for (int i = 0; i < NWS; i++) {
-		int x = S.ws_x + i * WS_W;
-		set_col(cr, i == S.ws ? COL_ACCENT : COL_PANEL_TOP);
-		cairo_rectangle(cr, x + .5, 4.5, WS_W - 3, PANEL_H - 9);
-		cairo_fill_preserve(cr);
-		set_col(cr, COL_LINE);
-		cairo_stroke(cr);
-		if (busy[i]) {
-			set_col(cr, COL_TEXT);
-			cairo_rectangle(cr, x + 6, 9, 9, 6);
-			cairo_stroke(cr);
+		if (v->mapped && v->ws == S.ws && n < MAX_TASKS) {
+			S.task_view[n] = v;
+			t[n++] = (struct task){ v_title(v), v == S.focus, v->minimized };
 		}
 	}
-	paint_end(cr, S.bottom, w, PANEL_H);
+	struct pen *p = paint_begin(w, PANEL_H, S.scale);
+	look_bottom(p, w, t, n, S.ws, busy, &S.low);
+	paint_end(p, S.bottom, w, PANEL_H);
 }
 
 static void redraw_idle(void *data) {
@@ -410,45 +348,11 @@ static struct wlr_box work_area(void) {
 }
 
 static void draw_title(struct view *v, int w) {
-	bool act = v == S.focus;
 	v->drawn_w = w;
-	v->drawn_active = act;
-	cairo_t *cr = paint_begin(w, TITLE_H, S.scale);
-	uint32_t line = act ? COL_ACCENT : COL_LINE;
-	double r = v->maximized ? 0.01 : 7;
-	round_top(cr, w, TITLE_H, r);
-	set_col(cr, line);
-	cairo_fill(cr);
-	cairo_save(cr);
-	cairo_translate(cr, 1, 1);
-	round_top(cr, w - 2, TITLE_H - 1, r > 1 ? r - 1 : r);
-	fill_bar(cr, w - 2, TITLE_H - 1);
-	cairo_restore(cr);
-
-	for (int i = 0; i < 3; i++) { /* close, minimize, maximize */
-		double cx = 14 + i * 19, cy = 13;
-		cairo_new_path(cr);
-		cairo_arc(cr, cx, cy, 7, 0, 2 * M_PI);
-		set_col(cr, i == 0 && act ? COL_ACCENT : COL_BUTTON);
-		cairo_fill(cr);
-		set_col(cr, act ? 0xFFFFFF : COL_TEXT_DIM);
-		cairo_set_line_width(cr, 1.4);
-		if (i == 0) {
-			cairo_move_to(cr, cx - 2.6, cy - 2.6);
-			cairo_line_to(cr, cx + 2.6, cy + 2.6);
-			cairo_move_to(cr, cx + 2.6, cy - 2.6);
-			cairo_line_to(cr, cx - 2.6, cy + 2.6);
-		} else if (i == 1) {
-			cairo_move_to(cr, cx - 3, cy);
-			cairo_line_to(cr, cx + 3, cy);
-		} else {
-			cairo_rectangle(cr, cx - 2.7, cy - 2.7, 5.4, 5.4);
-		}
-		cairo_stroke(cr);
-	}
-	text(cr, 68, 13, w - 78, act ? 0xFFFFFF : COL_TEXT_DIM, true,
-		v_title(v));
-	paint_end(cr, v->title, w, TITLE_H);
+	v->drawn_active = v == S.focus;
+	struct pen *p = paint_begin(w, TITLE_H, S.scale);
+	look_title(p, w, v_title(v), v->drawn_active, false);
+	paint_end(p, v->title, w, TITLE_H);
 }
 
 /* Fit the frame around whatever size the program actually has. */
@@ -1250,43 +1154,14 @@ static void on_x_ready(struct wl_listener *l, void *data) {
 
 static void draw_menu(struct menu *m) {
 	int h = m->rows * MENU_ROW + 2;
-	cairo_t *cr = paint_begin(m->w, h, S.scale);
-	set_col(cr, COL_LINE);
-	cairo_paint(cr);
-	set_col(cr, COL_MENU);
-	cairo_rectangle(cr, 1, 1, m->w - 2, h - 2);
-	cairo_fill(cr);
-	for (int r = 0; r < m->rows; r++) {
-		int i = r + m->scroll, y = 1 + r * MENU_ROW;
-		struct item *it = &m->items[i];
-		uint32_t col = COL_TEXT;
-		if (i == m->hover) {
-			set_col(cr, COL_ACCENT);
-			cairo_rectangle(cr, 1, y, m->w - 2, MENU_ROW);
-			cairo_fill(cr);
-			col = 0xFFFFFF;
-		}
-		text(cr, 12, y + MENU_ROW / 2.0, m->w - 34, col, false, it->label);
-		if (it->sub) {
-			set_col(cr, col);
-			cairo_move_to(cr, m->w - 14, y + 8);
-			cairo_line_to(cr, m->w - 9, y + 12);
-			cairo_line_to(cr, m->w - 14, y + 16);
-			cairo_close_path(cr);
-			cairo_fill(cr);
-		}
-	}
-	paint_end(cr, m->node, m->w, h);
+	struct pen *p = paint_begin(m->w, h, S.scale);
+	look_menu(p, m);
+	paint_end(p, m->node, m->w, h);
 }
 
 static void place_menu(struct menu *m, int x, int y) {
 	struct wlr_box a = work_area();
-	m->w = 150;
-	for (int i = 0; i < m->n; i++) {
-		int w = text_width(m->items[i].label, false) + 40;
-		m->w = w > m->w ? w : m->w;
-	}
-	m->w = m->w > 340 ? 340 : m->w;
+	m->w = menu_width(m);
 	int fit = (a.height - 2) / MENU_ROW;
 	fit = fit < 1 ? 1 : fit;
 	m->rows = m->n < fit ? m->n : fit;
@@ -1537,17 +1412,16 @@ static void process_motion(uint32_t time) {
 
 static void frame_press(struct view *v, struct wlr_pointer_button_event *e) {
 	uint32_t edges = edges_at(v);
-	int x = (int)S.cursor->x - v->px;
+	int b = title_button((int)S.cursor->x - v->px, (int)S.cursor->y - v->y);
 	if (e->button != BTN_LEFT) {
 		return;
 	}
 	if (edges) {
 		begin_grab(v, M_RESIZE, edges);
-	} else if (x >= 5 && x < 5 + 3 * 19) {
-		int b = (x - 5) / 19;
-		if (b == 0) {
+	} else if (b >= 0) {
+		if (b == BTN_CLOSE) {
 			v_close(v);
-		} else if (b == 1) {
+		} else if (b == BTN_MIN) {
 			set_minimized(v, true);
 		} else {
 			set_maximized(v, !v->maximized);
@@ -1564,12 +1438,12 @@ static void frame_press(struct view *v, struct wlr_pointer_button_event *e) {
 
 static void bottom_press(void) {
 	int x = (int)S.cursor->x - S.screen.x;
-	if (x < S.task_x) {
+	if (x < TASK_X) {
 		show_desktop();
-	} else if (x >= S.ws_x) {
-		set_workspace((x - S.ws_x) / WS_W);
-	} else if (S.task_w && (x - S.task_x) / S.task_w < S.ntasks) {
-		struct view *v = S.task_view[(x - S.task_x) / S.task_w];
+	} else if (x >= S.low.ws_x) {
+		set_workspace((x - S.low.ws_x) / WS_W);
+	} else if (S.low.task_w && (x - TASK_X) / S.low.task_w < S.low.ntasks) {
+		struct view *v = S.task_view[(x - TASK_X) / S.low.task_w];
 		/* The list can be one loop turn old; make sure it still exists. */
 		struct view *it;
 		wl_list_for_each(it, &S.tasks, task) {
@@ -1934,14 +1808,15 @@ static void draw_wallpaper(void) {
 	double iw = cairo_image_surface_get_width(img);
 	double ih = cairo_image_surface_get_height(img);
 	double k = fmax(w / iw, h / ih);
-	cairo_t *cr = paint_begin(w, h, S.scale);
+	struct pen *p = paint_begin(w, h, S.scale);
+	cairo_t *cr = (cairo_t *)p;
 	cairo_translate(cr, (w - iw * k) / 2, (h - ih * k) / 2);
 	cairo_scale(cr, k, k);
 	cairo_set_source_surface(cr, img, 0, 0);
 	cairo_pattern_set_filter(cairo_get_source(cr), CAIRO_FILTER_GOOD);
 	cairo_paint(cr);
 	cairo_surface_destroy(img);
-	paint_end(cr, S.wall, w, h);
+	paint_end(p, S.wall, w, h);
 }
 
 /* ---- outputs ---- */

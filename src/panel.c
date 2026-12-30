@@ -4,14 +4,13 @@
 #include <dirent.h>
 #include <linux/netlink.h>
 #include <linux/rtnetlink.h>
-#include <math.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/socket.h>
 #include <time.h>
 #include <unistd.h>
 
-#include "draw.h"
+#include "look.h"
 
 #define NET_W 26
 
@@ -73,61 +72,39 @@ static enum net net_state(void) {
 	return st;
 }
 
-static void net_icon(cairo_t *cr, double x, enum net st, bool open) {
+static void net_icon(struct pen *p, int x, enum net st, bool open) {
 	uint32_t on = open ? 0xFFFFFF : COL_TEXT;
-	set_col(cr, on);
-	cairo_set_line_width(cr, 1.5);
-	if (st == NET_WIRED) { /* two linked computers */
-		cairo_rectangle(cr, x + 1, 5.5, 8, 6);
-		cairo_rectangle(cr, x + 8, 12.5, 8, 6);
-		cairo_stroke(cr);
-		cairo_move_to(cr, x + 5, 12);
-		cairo_line_to(cr, x + 5, 16);
-		cairo_line_to(cr, x + 8, 16);
-		cairo_stroke(cr);
+	if (st == NET_WIRED) {
+		icon(p, &icon_wired, x + 1, 6, on);
 		return;
 	}
-	/* a Wi-Fi fan, dimmed and struck through when offline */
-	set_col(cr, st == NET_WIFI ? on : COL_TEXT_DIM);
-	for (int i = 1; i <= 3; i++) {
-		cairo_new_path(cr);
-		cairo_arc(cr, x + 8.5, 17, i * 3.8, 1.25 * M_PI, 1.75 * M_PI);
-		cairo_stroke(cr);
-	}
-	cairo_arc(cr, x + 8.5, 17, 1.4, 0, 2 * M_PI);
-	cairo_fill(cr);
+	icon(p, &icon_wifi, x + 1, 7, st == NET_WIFI ? on : COL_TEXT_DIM);
 	if (st == NET_OFF) {
-		set_col(cr, open ? 0xFFFFFF : COL_ACCENT);
-		cairo_move_to(cr, x + 3, 19);
-		cairo_line_to(cr, x + 14, 5);
-		cairo_stroke(cr);
+		icon(p, &icon_slash, x + 2, 6, open ? 0xFFFFFF : COL_ACCENT);
 	}
 }
 
 /* ---- top panel ---- */
 
-void panel_draw_top(cairo_t *cr, int w, int menu_open, struct top *t) {
-	cairo_rectangle(cr, 0, 0, w, PANEL_H);
-	fill_bar(cr, w, PANEL_H);
-	set_col(cr, COL_LINE);
-	cairo_rectangle(cr, 0, PANEL_H - 1, w, 1);
-	cairo_fill(cr);
+void panel_draw_top(struct pen *p, int w, int menu_open, struct top *t) {
+	fill(p, 0, 0, w, PANEL_H, COL_PANEL);
+	fill(p, 0, PANEL_H - 1, w, 1, COL_LIGHT);
 
 	int x = 26;
 	t->x[0] = 0;
 	for (int i = 0; i < MENU_COUNT; i++) {
 		int tw = text_width(names[i], false), end = x + tw + 8;
 		if (menu_open == i) {
-			set_col(cr, COL_ACCENT);
-			cairo_rectangle(cr, t->x[i], 0, end - t->x[i], PANEL_H - 1);
-			cairo_fill(cr);
+			fill(p, t->x[i], 0, end - t->x[i], PANEL_H - 1, COL_ACCENT);
 		}
-		text(cr, x, PANEL_H / 2.0, tw + 2,
+		text(p, x, PANEL_H / 2, tw + 2,
 			menu_open == i ? 0xFFFFFF : COL_TEXT, false, names[i]);
 		t->x[i + 1] = end;
 		x = end + 8;
 	}
-	logo(cr, 14, 12, menu_open == MENU_APPS);
+	uint32_t ring = menu_open == MENU_APPS ? 0xFFFFFF : COL_ACCENT;
+	icon(p, &icon_ring, 6, 4, ring);
+	icon(p, &icon_heart, 10, 9, menu_open == MENU_APPS ? 0xFFFFFF : COL_TEXT);
 
 	char buf[64];
 	time_t now = time(NULL);
@@ -135,15 +112,13 @@ void panel_draw_top(cairo_t *cr, int w, int menu_open, struct top *t) {
 	localtime_r(&now, &tm);
 	strftime(buf, sizeof(buf), "%a %d %b, %H:%M", &tm);
 	int tw = text_width(buf, false);
-	text(cr, w - tw - 10, PANEL_H / 2.0, tw + 2, COL_TEXT, false, buf);
+	text(p, w - tw - 10, PANEL_H / 2, tw + 2, COL_TEXT, false, buf);
 
 	t->net_x = w - tw - 18 - NET_W;
 	if (menu_open == MENU_NET) {
-		set_col(cr, COL_ACCENT);
-		cairo_rectangle(cr, t->net_x, 0, NET_W, PANEL_H - 1);
-		cairo_fill(cr);
+		fill(p, t->net_x, 0, NET_W, PANEL_H - 1, COL_ACCENT);
 	}
-	net_icon(cr, t->net_x + 4, net_state(), menu_open == MENU_NET);
+	net_icon(p, t->net_x + 4, net_state(), menu_open == MENU_NET);
 }
 
 int panel_menu_at(const struct top *t, int x) {

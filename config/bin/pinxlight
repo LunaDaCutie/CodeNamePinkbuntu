@@ -1,0 +1,17 @@
+#!/bin/sh
+# PinxLight: Mozilla's Firefox ESR, for sites the small browser cannot show,
+# with dark pink square looks, no animations and fewer processes.
+dir="${XDG_CONFIG_HOME:-$HOME/.config}/pinxlight"
+own="${PINX_SHARE:-/usr/share/pinx}/pinxlight"
+if [ ! -e "$dir/prefs.js" ]; then
+	# Only the first time, so that your own settings stay.
+	mkdir -p "$dir/chrome"
+	cp "$own/userChrome.css" "$own/userContent.css" "$dir/chrome/"
+	cp "$own/prefs.js" "$dir/prefs.js"
+	# With little RAM, sites share processes instead of having one each.
+	if [ "$(awk '/^MemTotal/{print $2}' /proc/meminfo)" -lt 2500000 ]; then
+		cat "$own/small.js" >>"$dir/prefs.js"
+	fi
+fi
+export MOZ_CRASHREPORTER_DISABLE=1
+exec firefox-esr --profile "$dir" --name PinxLight --class PinxLight "$@"

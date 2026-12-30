@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=PinxLight
+Comment=For modern websites, on Firefox's engine
+Exec=pinxlight %u
+Icon=pinkbuntu
+Categories=Network;WebBrowser;
+MimeType=text/html;x-scheme-handler/http;x-scheme-handler/https;
+StartupWMClass=PinxLight

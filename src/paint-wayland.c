@@ -39,16 +39,17 @@ static const struct wlr_buffer_impl image_impl = {
 	.end_data_ptr_access = image_end,
 };
 
-cairo_t *paint_begin(int w, int h, double scale) {
+struct pen *paint_begin(int w, int h, double scale) {
 	cairo_surface_t *s = cairo_image_surface_create(CAIRO_FORMAT_ARGB32,
 		(int)ceil(w * scale), (int)ceil(h * scale));
 	cairo_t *cr = cairo_create(s);
 	cairo_surface_destroy(s);
 	cairo_scale(cr, scale, scale);
-	return cr;
+	return (struct pen *)cr;
 }
 
-void paint_end(cairo_t *cr, struct wlr_scene_buffer *node, int w, int h) {
+void paint_end(struct pen *p, struct wlr_scene_buffer *node, int w, int h) {
+	cairo_t *cr = (cairo_t *)p;
 	cairo_surface_t *s = cairo_get_target(cr);
 	struct image *img = calloc(1, sizeof(*img));
 	if (!img || cairo_status(cr) != CAIRO_STATUS_SUCCESS) {

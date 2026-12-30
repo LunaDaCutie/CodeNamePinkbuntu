@@ -1,0 +1,16 @@
+/* The browser's own pages; websites stay as their makers want them. */
+@-moz-document url-prefix("about:home"), url-prefix("about:newtab"),
+  url-prefix("about:preferences"), url-prefix("about:addons"),
+  url("about:blank"), url-prefix("about:privatebrowsing") {
+  :root { --newtab-background-color: #1c0c14 !important;
+    --newtab-background-color-secondary: #30151f !important;
+    --newtab-text-primary-color: #f4c0d1 !important;
+    --newtab-primary-action-background: #d4537e !important;
+    --background-color-canvas: #1c0c14 !important;
+    --background-color-box: #30151f !important;
+    --text-color: #f4c0d1 !important;
+    --color-accent-primary: #d4537e !important;
+    background-color: #1c0c14 !important; }
+  * { border-radius: 0 !important; box-shadow: none !important;
+    transition: none !important; }
+}

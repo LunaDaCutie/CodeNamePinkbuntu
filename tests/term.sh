@@ -2,6 +2,7 @@
 export LANG=C.UTF-8 LC_ALL=C.UTF-8
 cc -g -O1 -fsanitize=address,undefined -std=c11 -Wall -Wextra \
 	$("$PKG_CONFIG" --cflags x11 xft) $LDFLAGS -o /tmp/dump tests/term-dump.c \
+	src/fonts.c -Isrc \
 	$("$PKG_CONFIG" --libs x11 xft fontconfig) -lutil || echo "no build"
 export ASAN_OPTIONS=detect_leaks=0
 python3 tests/term-record.py /tmp/rec

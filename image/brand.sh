@@ -8,3 +8,5 @@ sed -e 's/^NAME=.*/NAME="Pinkbuntu"/' \
 	-e "s/^PRETTY_NAME=.*/PRETTY_NAME=\"Pinkbuntu $VERSION_ID\"/" \
 	-e 's/^LOGO=.*/LOGO=pinkbuntu/' /usr/lib/os-release >/etc/os-release.new
 mv -f /etc/os-release.new /etc/os-release # was a link to Ubuntu's file
+# The login prompt.
+printf 'Pinkbuntu %s \\n \\l\n\n' "$VERSION_ID" >/etc/issue

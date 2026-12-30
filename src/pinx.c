@@ -12,10 +12,8 @@
 #include <X11/Xutil.h>
 #include <X11/cursorfont.h>
 #include <X11/extensions/Xrandr.h>
-#include <X11/extensions/shape.h>
 #include <X11/keysym.h>
 #include <errno.h>
-#include <math.h>
 #include <poll.h>
 #include <signal.h>
 #include <stdio.h>
@@ -26,13 +24,12 @@
 #include <unistd.h>
 
 #include "draw.h"
+#include "look.h"
 #include "menu.h"
-#include "panel.h"
 #include "paint-x11.h"
+#include "panel.h"
 
-#define NWS 4
 #define MAXC 256
-#define WS_W 24
 #define ALT Mod1Mask
 #define SUPER Mod4Mask
 #define MODS (ShiftMask | ControlMask | ALT | SUPER)
@@ -59,7 +56,7 @@ struct client {
 
 enum atom {
 	WM_PROTOCOLS, WM_DELETE_WINDOW, WM_TAKE_FOCUS, WM_STATE, WM_CHANGE_STATE,
-	UTF8_STRING, MOTIF_HINTS, ROOT_PIXMAP, NET_SUPPORTED, NET_CHECK, NET_WM_NAME,
+	UTF8_STRING, MOTIF_HINTS, NET_SUPPORTED, NET_CHECK, NET_WM_NAME,
 	NET_ACTIVE, NET_CLIENTS, NET_STACKING, NET_NDESKTOPS, NET_DESKTOP,
 	NET_WORKAREA, NET_CLOSE, NET_MOVERESIZE, NET_EXTENTS, NET_WM_DESKTOP,
 	NET_STATE, NET_FULLSCREEN, NET_MAX_H, NET_MAX_V, NET_HIDDEN, NET_TYPE,
@@ -67,7 +64,7 @@ enum atom {
 };
 static char *atom_names[ATOM_COUNT] = {
 	"WM_PROTOCOLS", "WM_DELETE_WINDOW", "WM_TAKE_FOCUS", "WM_STATE",
-	"WM_CHANGE_STATE", "UTF8_STRING", "_MOTIF_WM_HINTS", "_XROOTPMAP_ID",
+	"WM_CHANGE_STATE", "UTF8_STRING", "_MOTIF_WM_HINTS",
 	"_NET_SUPPORTED", "_NET_SUPPORTING_WM_CHECK", "_NET_WM_NAME",
 	"_NET_ACTIVE_WINDOW", "_NET_CLIENT_LIST", "_NET_CLIENT_LIST_STACKING",
 	"_NET_NUMBER_OF_DESKTOPS", "_NET_CURRENT_DESKTOP", "_NET_WORKAREA",
@@ -89,7 +86,6 @@ static struct {
 	unsigned numlock;
 	struct box screen;
 	int rootw, rooth;
-	Pixmap wall;
 
 	struct client *mru[MAXC], *task[MAXC]; /* focus order; window list order */
 	int n;
@@ -111,7 +107,7 @@ static struct {
 	int menu_open;
 	struct menu *menus[2];
 	struct client *shown_task[MAXC];
-	int ntasks, task_x, task_w, ws_x;
+	struct bottom low;
 } S;
 
 static volatile sig_atomic_t stop;
@@ -236,71 +232,25 @@ static bool shown(struct client *c) {
 /* ---- panels ---- */
 
 static void draw_top(void) {
-	cairo_t *cr = paint_begin(S.screen.w, PANEL_H);
-	panel_draw_top(cr, S.screen.w, S.menu_open, &S.bar);
-	paint_end(cr, S.top);
+	struct pen *p = paint_begin(S.screen.w, PANEL_H);
+	panel_draw_top(p, S.screen.w, S.menu_open, &S.bar);
+	paint_end(p, S.top);
 }
 
 static void draw_bottom(void) {
-	int w = S.screen.w, busy[NWS] = { 0 };
-	cairo_t *cr = paint_begin(w, PANEL_H);
-	cairo_rectangle(cr, 0, 0, w, PANEL_H);
-	fill_bar(cr, w, PANEL_H);
-	set_col(cr, COL_LINE);
-	cairo_rectangle(cr, 0, 0, w, 1);
-	cairo_fill(cr);
-
-	/* show desktop */
-	set_col(cr, COL_TEXT);
-	cairo_set_line_width(cr, 1.5);
-	cairo_rectangle(cr, 7, 6.5, 14, 10);
-	cairo_stroke(cr);
-	set_col(cr, COL_ACCENT);
-	cairo_rectangle(cr, 10, 19, 8, 1.5);
-	cairo_fill(cr);
-
-	S.ws_x = w - NWS * WS_W - 8;
-	S.task_x = 30;
-	S.ntasks = 0;
+	int busy[NWS] = { 0 }, n = 0;
+	struct task t[MAXC];
 	for (int i = 0; i < S.n; i++) {
-		busy[S.task[i]->ws]++;
-		if (S.task[i]->ws == S.ws) {
-			S.shown_task[S.ntasks++] = S.task[i];
+		struct client *c = S.task[i];
+		busy[c->ws]++;
+		if (c->ws == S.ws) {
+			S.shown_task[n] = c;
+			t[n++] = (struct task){ c->name, c == S.focus, c->minimized };
 		}
 	}
-	S.task_w = S.ntasks ? (S.ws_x - S.task_x - 10) / S.ntasks : 0;
-	S.task_w = S.task_w > 180 ? 180 : S.task_w;
-	cairo_set_line_width(cr, 1);
-	for (int i = 0; i < S.ntasks; i++) {
-		struct client *c = S.shown_task[i];
-		int x = S.task_x + i * S.task_w;
-		bool act = c == S.focus;
-		set_col(cr, act ? COL_BUTTON : COL_PANEL_TOP);
-		cairo_rectangle(cr, x + .5, 3.5, S.task_w - 4, PANEL_H - 6);
-		cairo_fill_preserve(cr);
-		set_col(cr, act ? COL_ACCENT : COL_LINE);
-		cairo_stroke(cr);
-		char *label = NULL;
-		if (asprintf(&label, c->minimized ? "[%s]" : "%s", c->name) >= 0) {
-			text(cr, x + 8, PANEL_H / 2.0 + .5, S.task_w - 18,
-				c->minimized ? COL_TEXT_DIM : COL_TEXT, false, label);
-			free(label);
-		}
-	}
-	for (int i = 0; i < NWS; i++) {
-		int x = S.ws_x + i * WS_W;
-		set_col(cr, i == S.ws ? COL_ACCENT : COL_PANEL_TOP);
-		cairo_rectangle(cr, x + .5, 4.5, WS_W - 3, PANEL_H - 9);
-		cairo_fill_preserve(cr);
-		set_col(cr, COL_LINE);
-		cairo_stroke(cr);
-		if (busy[i]) {
-			set_col(cr, COL_TEXT);
-			cairo_rectangle(cr, x + 6.5, 9.5, 9, 6);
-			cairo_stroke(cr);
-		}
-	}
-	paint_end(cr, S.bottom);
+	struct pen *p = paint_begin(S.screen.w, PANEL_H);
+	look_bottom(p, S.screen.w, t, n, S.ws, busy, &S.low);
+	paint_end(p, S.bottom);
 }
 
 static void redraw_panels(void) {
@@ -309,65 +259,12 @@ static void redraw_panels(void) {
 
 /* ---- frames ---- */
 
-static unsigned long pixel(uint32_t rgb) {
-	XColor c = { .red = (rgb >> 16 & 255) * 257, .green = (rgb >> 8 & 255) * 257,
-		.blue = (rgb & 255) * 257, .flags = DoRed | DoGreen | DoBlue };
-	XAllocColor(S.dpy, DefaultColormap(S.dpy, DefaultScreen(S.dpy)), &c);
-	return c.pixel;
-}
-
 static void draw_title(struct client *c, int w) {
-	bool act = c == S.focus;
 	c->drawn_w = w;
-	c->drawn_active = act;
-	cairo_t *cr = paint_begin(w, TITLE_H);
-	set_col(cr, act ? COL_ACCENT : COL_LINE);
-	cairo_paint(cr);
-	cairo_save(cr);
-	cairo_translate(cr, 1, 1);
-	double r = c->maximized ? 0 : 6;
-	round_top(cr, w - 2, TITLE_H, r);
-	fill_bar(cr, w - 2, TITLE_H - 1);
-	cairo_restore(cr);
-	for (int i = 0; i < 3; i++) { /* close, minimize, maximize */
-		double cx = 14 + i * 19, cy = 13;
-		cairo_new_path(cr);
-		cairo_arc(cr, cx, cy, 7, 0, 2 * M_PI);
-		set_col(cr, i == 0 && act ? COL_ACCENT : COL_BUTTON);
-		cairo_fill(cr);
-		set_col(cr, act && !(i == 2 && c->fixed) ? 0xFFFFFF : COL_TEXT_DIM);
-		cairo_set_line_width(cr, 1.4);
-		if (i == 0) {
-			cairo_move_to(cr, cx - 2.6, cy - 2.6);
-			cairo_line_to(cr, cx + 2.6, cy + 2.6);
-			cairo_move_to(cr, cx + 2.6, cy - 2.6);
-			cairo_line_to(cr, cx - 2.6, cy + 2.6);
-		} else if (i == 1) {
-			cairo_move_to(cr, cx - 3, cy);
-			cairo_line_to(cr, cx + 3, cy);
-		} else {
-			cairo_rectangle(cr, cx - 2.7, cy - 2.7, 5.4, 5.4);
-		}
-		cairo_stroke(cr);
-	}
-	text(cr, 68, 13, w - 78, act ? 0xFFFFFF : COL_TEXT_DIM, true, c->name);
-	paint_end(cr, c->title);
-}
-
-/* Rounded top corners, cut with the shape extension like in the old days. */
-static void shape_frame(struct client *c, int fw, int fh) {
-	if (c->maximized || c->fullscreen || c->bare) {
-		XShapeCombineMask(S.dpy, c->frame, ShapeBounding, 0, 0, None, ShapeSet);
-		return;
-	}
-	static const int cut[] = { 5, 3, 2, 1, 1 };
-	XRectangle r[6];
-	for (int i = 0; i < 5; i++) {
-		r[i] = (XRectangle){ cut[i], i, fw - 2 * cut[i], 1 };
-	}
-	r[5] = (XRectangle){ 0, 5, fw, fh - 5 };
-	XShapeCombineRectangles(S.dpy, c->frame, ShapeBounding, 0, 0, r, 6, ShapeSet,
-		YXBanded);
+	c->drawn_active = c == S.focus;
+	struct pen *p = paint_begin(w, TITLE_H);
+	look_title(p, w, c->name, c->drawn_active, c->fixed);
+	paint_end(p, c->title);
 }
 
 static void tell_place(struct client *c) {
@@ -403,7 +300,6 @@ static void layout(struct client *c) {
 		XMoveResizeWindow(S.dpy, c->grip, c->g.x - GRIP, c->g.y - GRIP,
 			fw + 2 * GRIP, fh + 2 * GRIP);
 	}
-	shape_frame(c, fw, fh);
 	tell_place(c);
 	long ext[4] = { b, b, t, b };
 	set_prop(c->win, NET_EXTENTS, XA_CARDINAL, ext, 4);
@@ -956,7 +852,7 @@ static void manage(Window w, bool existing) {
 		CopyFromParent, InputOutput, CopyFromParent,
 		CWOverrideRedirect | CWBackPixel | CWEventMask, &at);
 	c->title = XCreateSimpleWindow(S.dpy, c->frame, 0, 0, 10, TITLE_H, 0, 0,
-		pixel(COL_PANEL_TOP));
+		pixel(COL_PANEL));
 	at.event_mask = ButtonPressMask | PointerMotionMask;
 	c->grip = XCreateWindow(S.dpy, S.root, 0, 0, 10, 10, 0, 0, InputOnly,
 		CopyFromParent, CWOverrideRedirect | CWEventMask, &at);
@@ -1004,7 +900,7 @@ static void unmanage(struct client *c, bool alive) {
 		S.cycling = NULL;
 		XUngrabKeyboard(S.dpy, CurrentTime);
 	}
-	S.ntasks = 0; /* the drawn window list may hold c */
+	S.low.ntasks = 0; /* the drawn window list may hold c */
 	if (alive) {
 		long wm[2] = { WithdrawnState, None };
 		set_prop(c->win, WM_STATE, S.a[WM_STATE], wm, 2);
@@ -1029,34 +925,9 @@ static void unmanage(struct client *c, bool alive) {
 /* ---- menus ---- */
 
 static void draw_menu(struct menu *m) {
-	int h = m->rows * MENU_ROW + 2;
-	cairo_t *cr = paint_begin(m->w, h);
-	set_col(cr, COL_LINE);
-	cairo_paint(cr);
-	set_col(cr, COL_MENU);
-	cairo_rectangle(cr, 1, 1, m->w - 2, h - 2);
-	cairo_fill(cr);
-	for (int r = 0; r < m->rows; r++) {
-		int i = r + m->scroll, y = 1 + r * MENU_ROW;
-		struct item *it = &m->items[i];
-		uint32_t col = COL_TEXT;
-		if (i == m->hover) {
-			set_col(cr, COL_ACCENT);
-			cairo_rectangle(cr, 1, y, m->w - 2, MENU_ROW);
-			cairo_fill(cr);
-			col = 0xFFFFFF;
-		}
-		text(cr, 12, y + MENU_ROW / 2.0, m->w - 34, col, false, it->label);
-		if (it->sub) {
-			set_col(cr, col);
-			cairo_move_to(cr, m->w - 14, y + 8);
-			cairo_line_to(cr, m->w - 9, y + 12);
-			cairo_line_to(cr, m->w - 14, y + 16);
-			cairo_close_path(cr);
-			cairo_fill(cr);
-		}
-	}
-	paint_end(cr, m->win);
+	struct pen *p = paint_begin(m->w, m->rows * MENU_ROW + 2);
+	look_menu(p, m);
+	paint_end(p, m->win);
 }
 
 static Window plain_window(int x, int y, int w, int h, long events) {
@@ -1069,12 +940,7 @@ static Window plain_window(int x, int y, int w, int h, long events) {
 
 static void place_menu(struct menu *m, int x, int y) {
 	struct box a = work_area();
-	m->w = 150;
-	for (int i = 0; i < m->n; i++) {
-		int w = text_width(m->items[i].label, false) + 40;
-		m->w = w > m->w ? w : m->w;
-	}
-	m->w = m->w > 340 ? 340 : m->w;
+	m->w = menu_width(m);
 	int fit = (a.h - 2) / MENU_ROW;
 	fit = fit < 1 ? 1 : fit;
 	m->rows = m->n < fit ? m->n : fit;
@@ -1378,18 +1244,17 @@ static void on_key_release(XKeyEvent *e) {
 /* ---- mouse ---- */
 
 static void title_press(struct client *c, XButtonEvent *e) {
-	int x = e->x_root - c->g.x;
+	int b = title_button(e->x_root - c->g.x, e->y_root - c->g.y);
 	int edges = edges_at(c, e->x_root, e->y_root);
 	if (e->button != Button1) {
 		return;
 	}
 	if (edges) {
 		begin_grab(c, M_RESIZE, edges, e->x_root, e->y_root);
-	} else if (x >= 5 && x < 5 + 3 * 19) {
-		int b = (x - 5) / 19;
-		if (b == 0) {
+	} else if (b >= 0) {
+		if (b == BTN_CLOSE) {
 			close_client(c);
-		} else if (b == 1) {
+		} else if (b == BTN_MIN) {
 			set_minimized(c, true);
 		} else {
 			set_maximized(c, !c->maximized);
@@ -1405,12 +1270,12 @@ static void title_press(struct client *c, XButtonEvent *e) {
 }
 
 static void bottom_press(int x) {
-	if (x < S.task_x) {
+	if (x < TASK_X) {
 		show_desktop();
-	} else if (x >= S.ws_x) {
-		set_workspace((x - S.ws_x) / WS_W);
-	} else if (S.task_w && (x - S.task_x) / S.task_w < S.ntasks) {
-		struct client *c = S.shown_task[(x - S.task_x) / S.task_w];
+	} else if (x >= S.low.ws_x) {
+		set_workspace((x - S.low.ws_x) / WS_W);
+	} else if (S.low.task_w && (x - TASK_X) / S.low.task_w < S.low.ntasks) {
+		struct client *c = S.shown_task[(x - TASK_X) / S.low.task_w];
 		set_minimized(c, c == S.focus && !c->minimized);
 	}
 }
@@ -1577,53 +1442,6 @@ static void on_property(XPropertyEvent *e) {
 
 /* ---- screen ---- */
 
-/* PNG only: cairo reads it already, so no image library is needed. */
-static cairo_surface_t *load_wallpaper(void) {
-	const char *env = getenv("PINX_WALLPAPER"), *home = getenv("HOME");
-	const char *share = getenv("PINX_SHARE");
-	char path[3][4096];
-	snprintf(path[0], sizeof(path[0]), "%s", env ? env : "");
-	snprintf(path[1], sizeof(path[1]), "%s/.config/pinx/wallpaper.png",
-		home ? home : "");
-	snprintf(path[2], sizeof(path[2]), "%s/wallpaper.png",
-		share ? share : "/usr/share/pinx");
-	for (int i = 0; i < 3; i++) {
-		cairo_surface_t *s = path[i][0]
-			? cairo_image_surface_create_from_png(path[i]) : NULL;
-		if (s && cairo_surface_status(s) == CAIRO_STATUS_SUCCESS) {
-			return s;
-		}
-		if (s) {
-			cairo_surface_destroy(s);
-		}
-	}
-	return NULL;
-}
-
-/* Scaled once to cover the screen, then it belongs to the X server. */
-static void draw_wallpaper(void) {
-	cairo_t *cr = paint_begin(S.rootw, S.rooth);
-	set_col(cr, COL_DESKTOP);
-	cairo_paint(cr);
-	cairo_surface_t *img = load_wallpaper();
-	if (img) {
-		double iw = cairo_image_surface_get_width(img);
-		double ih = cairo_image_surface_get_height(img);
-		double k = fmax(S.rootw / iw, S.rooth / ih);
-		cairo_translate(cr, (S.rootw - iw * k) / 2, (S.rooth - ih * k) / 2);
-		cairo_scale(cr, k, k);
-		cairo_set_source_surface(cr, img, 0, 0);
-		cairo_paint(cr);
-		cairo_surface_destroy(img);
-	}
-	Pixmap old = S.wall;
-	S.wall = paint_keep(cr, S.root);
-	set_prop(S.root, ROOT_PIXMAP, XA_PIXMAP, &S.wall, 1);
-	if (old) {
-		XFreePixmap(S.dpy, old);
-	}
-}
-
 static void setup_screen(void) {
 	int scr = DefaultScreen(S.dpy), n = 0;
 	int w = DisplayWidth(S.dpy, scr), h = DisplayHeight(S.dpy, scr);
@@ -1641,7 +1459,7 @@ static void setup_screen(void) {
 	if (w != S.rootw || h != S.rooth) {
 		S.rootw = w;
 		S.rooth = h;
-		draw_wallpaper();
+		spawn("pinx-wallpaper", false); /* it ends by itself */
 	}
 	close_menu();
 	S.screen = s;
@@ -1691,6 +1509,8 @@ static void init(void) {
 		S.cur[cur[i].edge] = XCreateFontCursor(S.dpy, cur[i].shape);
 	}
 	XDefineCursor(S.dpy, S.root, S.cur[0]);
+	XSetWindowBackground(S.dpy, S.root, pixel(COL_DESKTOP));
+	XClearWindow(S.dpy, S.root);
 
 	S.top = plain_window(0, 0, 10, PANEL_H, ButtonPressMask);
 	S.bottom = plain_window(0, 0, 10, PANEL_H, ButtonPressMask);
