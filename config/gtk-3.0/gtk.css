@@ -23,6 +23,8 @@ button { background-image: none; background-color: #3a1a29; color: #f4c0d1; bord
 button.flat, toolbar button { background-color: transparent; border-color: transparent; }
 button:hover { background-color: #5e2a40; }
 button:checked, button:active { background-color: #d4537e; color: #ffffff; }
+button.suggested-action { background-color: #d4537e; color: #ffffff; }
+button.suggested-action:hover { background-color: #e0709a; }
 button:disabled { color: #8a5a70; background-color: transparent; }
 entry { background-image: none; background-color: #1c0c14; color: #f4c0d1; border-color: #72243e; }
 entry:focus { border-color: #d4537e; box-shadow: none; }

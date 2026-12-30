@@ -32,12 +32,12 @@ sh -e /mnt/update.sh && echo "UPDATE: OK" || echo "UPDATE: FAILED"
 umount /mnt; sync; mount -o remount,ro /; echo b >/proc/sysrq-trigger; sleep 9
 X
 rm -f "$V/payload.img"
-unshare -r /usr/sbin/mke2fs -q -t ext4 -d "$P" "$V/payload.img" 400M
+unshare -r /usr/sbin/mke2fs -q -t ext4 -d "$P" "$V/payload.img" 1500M
 /usr/sbin/e2fsck -fp "${DISK:-$V/disk.img}" >/dev/null || [ $? -le 1 ]
 /usr/sbin/debugfs -w "${DISK:-$V/disk.img}" -f - >/dev/null 2>&1 <<X
 rm /pinx-update
 write $V/stub /pinx-update
 sif /pinx-update mode 0100755
 X
-timeout 100 bash image/run.sh update </dev/null >"$V/update.log" 2>&1 || true
+timeout 900 bash image/run.sh update </dev/null >"$V/update.log" 2>&1 || true
 grep -a "UPDATE:" "$V/update.log" || tail -20 "$V/update.log"

@@ -22,8 +22,24 @@ PKGS="$PKGS libwlroots-0.19 xwayland systemd-resolved ca-certificates sudo
  polkitd netplan.io"
 # The browser's engine.
 PKGS="$PKGS netsurf-gtk"
+# USB Wi-Fi sticks the stock set misses; some first show up as a CD drive.
+PKGS="$PKGS firmware-carl9170 usb-modeswitch"
 # Documents and spreadsheets; opens and saves Word and Excel files.
 PKGS="$PKGS abiword gnumeric"
+# The rest of stock Ubuntu's hardware support: sound, Bluetooth, mobile modems,
+# printers, scanners, USB drives, old PC cards, tablets, closed drivers.
+# services.sh keeps these from running until they are needed.
+PKGS="$PKGS alsa-utils alsa-ucm-conf alsa-topology-conf firmware-sof-signed
+ pipewire-pulse pipewire-alsa wireplumber libspa-0.2-bluetooth bluez rfkill
+ modemmanager cups cups-client cups-filters openprinting-ppds
+ foomatic-db-compressed-ppds hplip ipp-usb printer-driver-brlaser
+ printer-driver-c2esp printer-driver-foo2zjs printer-driver-m2300w
+ printer-driver-min12xxw printer-driver-pnm2ppa printer-driver-ptouch
+ printer-driver-pxljr printer-driver-sag-gdi printer-driver-splix
+ avahi-daemon libnss-mdns sane-utils sane-airscan gvfs gvfs-backends udisks2
+ thunar-volman ntfs-3g dosfstools exfatprogs systemd-timesyncd thermald
+ pcmciautils inputattach xserver-xorg-input-wacom ubuntu-drivers-common
+ rtkit libmtp-runtime"
 . /etc/os-release
 mkdir -p "$V/debs"
 

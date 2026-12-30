@@ -854,20 +854,38 @@ static void read_hints(struct client *c) {
 	}
 }
 
+/* Small screens: no window may grow past the room between the panels. */
+static void limit_size(struct client *c) {
+	struct box a = work_area();
+	int b = border(c), t = title_h(c);
+	int w = c->g.w > a.w - 2 * b ? a.w - 2 * b : c->g.w;
+	int h = c->g.h > a.h - t - b ? a.h - t - b : c->g.h;
+	if (!c->fixed && (w != c->g.w || h != c->g.h)) {
+		fit_size(c, &w, &h);
+		c->g.w = w;
+		c->g.h = h;
+	}
+}
+
+/* Moves a window so all of it shows; its title bar always does. */
+static void into_view(struct client *c) {
+	struct box a = work_area();
+	int fw = c->g.w + 2 * border(c), fh = c->g.h + title_h(c) + border(c);
+	if (c->g.x + fw > a.x + a.w) {
+		c->g.x = a.x + a.w - fw;
+	}
+	if (c->g.y + fh > a.y + a.h) {
+		c->g.y = a.y + a.h - fh;
+	}
+	c->g.x = c->g.x < a.x ? a.x : c->g.x;
+	c->g.y = c->g.y < a.y ? a.y : c->g.y;
+}
+
 static void place(struct client *c, bool keep) {
 	static int cascade;
 	struct box a = work_area();
 	int b = border(c), t = title_h(c);
-	/* Small screens: never open larger than the room between the panels. */
-	if (!c->fixed) {
-		int w = c->g.w > a.w - 2 * b ? a.w - 2 * b : c->g.w;
-		int h = c->g.h > a.h - t - b ? a.h - t - b : c->g.h;
-		if (w != c->g.w || h != c->g.h) {
-			fit_size(c, &w, &h);
-			c->g.w = w;
-			c->g.h = h;
-		}
-	}
+	limit_size(c);
 	int fw = c->g.w + 2 * b, fh = c->g.h + t + b;
 	struct client *p = c->parent ? find(c->parent) : NULL;
 	if (p) {
@@ -878,14 +896,7 @@ static void place(struct client *c, bool keep) {
 		c->g.x = a.x + (a.w - fw) / 2 + off - 70;
 		c->g.y = a.y + (a.h - fh) / 2 + off - 70;
 	}
-	if (c->g.x + fw > a.x + a.w) {
-		c->g.x = a.x + a.w - fw;
-	}
-	if (c->g.y + fh > a.y + a.h) {
-		c->g.y = a.y + a.h - fh;
-	}
-	c->g.x = c->g.x < a.x ? a.x : c->g.x;
-	c->g.y = c->g.y < a.y ? a.y : c->g.y;
+	into_view(c);
 }
 
 static void manage(Window w, bool existing) {
@@ -1469,8 +1480,14 @@ static void on_configure_request(XConfigureRequestEvent *e) {
 		tell_place(c); /* we keep its place */
 		return;
 	}
+	int oldw = c->g.w, oldh = c->g.h;
 	c->g.w = e->value_mask & CWWidth && e->width > 0 ? e->width : c->g.w;
 	c->g.h = e->value_mask & CWHeight && e->height > 0 ? e->height : c->g.h;
+	read_hints(c); /* they often change together with the size */
+	limit_size(c);
+	if (c->g.w > oldw || c->g.h > oldh) {
+		into_view(c);
+	}
 	layout(c);
 }
 

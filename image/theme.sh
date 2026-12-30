@@ -27,11 +27,13 @@ mkdir -p "$S/icons/hicolor/scalable/apps" "$S/pinx/browser" \
 install -m644 config/browser/start.html config/browser/SearchEngines \
 	config/browser/logo.png "$S/pinx/browser/"
 install -m644 config/browser/pinkbuntu-browser.desktop "$S/applications/"
-# One browser in the menu: ours, not a second entry for its engine.
-printf '[Desktop Entry]\nType=Application\nName=NetSurf\nExec=netsurf-gtk\nNoDisplay=true\n' \
-	>"$R/usr/local/share/applications/netsurf-gtk.desktop"
-printf '[Default Applications]\ntext/html=pinkbuntu-browser.desktop\nx-scheme-handler/http=pinkbuntu-browser.desktop\nx-scheme-handler/https=pinkbuntu-browser.desktop\n' \
-	>"$R/etc/xdg/mimeapps.list"
+# One browser and one terminal in the menu: ours, not a second entry for what
+# they are built on.
+for f in netsurf-gtk debian-xterm debian-uxterm; do
+	printf '[Desktop Entry]\nType=Application\nName=%s\nExec=true\nNoDisplay=true\n' $f \
+		>"$R/usr/local/share/applications/$f.desktop"
+done
+install -m644 config/mimeapps.list "$R/etc/xdg/"
 install -m644 logo/pinkbuntu.svg "$S/icons/hicolor/scalable/apps/"
 install -m644 config/gtk-3.0/gtk.css "$S/themes/Pinx/gtk-3.0/"
 python3 image/icons.py "$2" "$S/icons/Pinx"

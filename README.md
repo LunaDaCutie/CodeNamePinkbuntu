@@ -37,6 +37,9 @@ not yet on real old graphics chips.
 
 - Network: NetworkManager. The panel's network icon lists Wi-Fi networks and
   asks for the password; Network Settings has the rest.
+- Wi-Fi and Ethernet drivers: Ubuntu's stock kernel with all its modules and
+  firmware. Some Broadcom Wi-Fi cards need closed firmware; the network menu
+  then offers to fetch it over a cable.
 - Power: System > Power Mode has saver, balanced and performance, on PCs that
   can switch.
 - Web: a small browser (the NetSurf engine) that searches with FrogFind. Pages

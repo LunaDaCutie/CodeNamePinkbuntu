@@ -1,6 +1,18 @@
 #!/bin/sh
-# Connects to a Wi-Fi network; runs in a terminal, which asks for the password.
-[ "$1" = connect ] && [ -n "$2" ] || { echo "usage: pinx-net connect <name>"; exit 1; }
+# pinx-net connect <name>   join a Wi-Fi network; asks for the password
+# pinx-net settings         NetworkManager's own settings, in our colors
+if [ "$1" = settings ]; then
+	printf '\033]0;Network Settings\007'
+	export NEWT_COLORS='root=magenta,black window=white,black border=magenta,black
+		shadow=black,black title=magenta,black label=white,black
+		button=black,magenta actbutton=black,white compactbutton=white,black
+		listbox=white,black actlistbox=black,magenta sellistbox=magenta,black
+		actsellistbox=black,magenta entry=white,black disentry=magenta,black
+		checkbox=white,black actcheckbox=black,magenta textbox=white,black
+		acttextbox=black,magenta helpline=white,black roottext=white,black'
+	exec nmtui
+fi
+[ "$1" = connect ] && [ -n "$2" ] || { echo "usage: pinx-net connect <name> | settings"; exit 1; }
 printf '\033]0;Wi-Fi\007Connecting to %s\n\n' "$(printf %s "$2" | tr -d '\000-\037\177')"
 # A known network first; its password is saved already.
 if nmcli -w 25 connection up id "$2" 2>/dev/null ||

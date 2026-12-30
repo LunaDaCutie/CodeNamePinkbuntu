@@ -282,9 +282,10 @@ static struct menu *build_network(void) {
 	struct menu *m = new_menu();
 	char *line = NULL;
 	size_t cap = 0;
-	bool wifi = false, radio = false;
+	bool wifi = false, radio = false, broadcom = false;
 	FILE *f = popen("timeout 3 nmcli -t -f TYPE,STATE,CONNECTION device 2>/dev/null; "
-		"echo radio:$(timeout 3 nmcli -t radio wifi 2>/dev/null)", "r");
+		"echo radio:$(timeout 3 nmcli -t radio wifi 2>/dev/null); "
+		"pinx-broadcom check 2>/dev/null && echo broadcom:", "r");
 	while (f && getline(&line, &cap, f) > 0) {
 		line[strcspn(line, "\n")] = 0;
 		char *p = line, *type = field(&p), *state = field(&p);
@@ -296,6 +297,8 @@ static struct menu *build_network(void) {
 			wifi = true;
 		} else if (!strcmp(type, "radio")) {
 			radio = !strcmp(state, "enabled");
+		} else if (!strcmp(type, "broadcom")) {
+			broadcom = true;
 		}
 	}
 	if (f) {
@@ -356,10 +359,14 @@ static struct menu *build_network(void) {
 			radio ? "nmcli radio wifi off" : "nmcli radio wifi on");
 	}
 	g_free(leave);
+	if (broadcom) {
+		add(m, "Install Broadcom Wi-Fi Driver", ACT_SPAWN_TERM,
+			"pinx-broadcom install");
+	}
 	if (!m->n) {
 		add(m, "No network device found", ACT_NONE, NULL);
 	}
-	add(m, "Network Settings", ACT_SPAWN_TERM, "nmtui");
+	add(m, "Network Settings", ACT_SPAWN_TERM, "pinx-net settings");
 	return m;
 }
 

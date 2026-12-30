@@ -1,0 +1,42 @@
+#!/bin/sh
+# Broadcom Wi-Fi cards need closed firmware that Ubuntu may not ship, only
+# fetch. Everything else works out of the box.
+#   pinx-broadcom check      succeeds if this PC has such a card, not working
+#   pinx-broadcom install    fetches what the card needs; use a network cable
+# PCI= and NET= stand in for the hardware in tests.
+card=
+for d in "${PCI:-/sys/bus/pci/devices}"/*; do
+	read -r class <"$d/class" && read -r vendor <"$d/vendor" &&
+		read -r id <"$d/device" || continue
+	case "$class$vendor" in 0x0280*0x14e4) card=$id ;; esac
+done 2>/dev/null
+case "$1" in
+check)
+	[ -n "$card" ] || exit 1
+	for n in "${NET:-/sys/class/net}"/*/phy80211; do
+		[ -e "$n" ] && exit 1 # some Wi-Fi works already
+	done
+	exit 0 ;;
+install)
+	printf '\033]0;Broadcom Wi-Fi\007'
+	case "$card" in
+	"") echo "No Broadcom Wi-Fi card found."; exit 1 ;;
+	# b43 cannot drive these; Broadcom's own driver is built for them.
+	0x4360 | 0x4365 | 0x43a0 | 0x43b1)
+		pkgs="broadcom-sta-dkms linux-headers-generic" mods=wl ;;
+	# One is for the very oldest cards; each skips cards it is not for.
+	*) pkgs="firmware-b43-installer firmware-b43legacy-installer"
+		mods="b43 b43legacy" ;;
+	esac
+	echo "This needs internet over a network cable."
+	if sudo apt-get update && sudo apt-get install -y $pkgs; then
+		sudo modprobe -r b43 b43legacy 2>/dev/null
+		sudo modprobe -a $mods
+		printf '\nDone. If no Wi-Fi networks show up, restart the PC.'
+	else
+		printf '\nThat did not work. Is the cable connected?'
+	fi
+	printf ' Press Enter to close.'
+	read -r _ ;;
+*) echo "usage: pinx-broadcom check|install"; exit 1 ;;
+esac

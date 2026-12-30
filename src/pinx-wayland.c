@@ -67,6 +67,7 @@ struct view {
 	struct wlr_scene_rect *grip, *edge[3];
 	struct wlr_scene_buffer *title;
 	int px, y, ws, drawn_w;
+	int seen_w, seen_h; /* content size at the last commit */
 	struct wlr_box saved; /* frame position + content size */
 	bool mapped, minimized, maximized, fullscreen, drawn_active;
 	/* set while resizing from the left/top, to pin the other side */
@@ -803,6 +804,28 @@ static void on_unmap(struct wl_listener *l, void *data) {
 	view_unmapped(v);
 }
 
+/*
+ * A program made its window w x h. Small screens: it may not grow past the room
+ * between the panels, and a window that grew moves so all of it shows.
+ * Returns whether the size had to be cut.
+ */
+static bool keep_on_screen(struct view *v, int *w, int *h, bool grew) {
+	struct wlr_box a = work_area();
+	int b = border(v), t = title_h(v);
+	int maxw = a.width - 2 * b, maxh = a.height - t - b;
+	bool cut = *w > maxw || *h > maxh;
+	*w = *w > maxw ? maxw : *w;
+	*h = *h > maxh ? maxh : *h;
+	if (grew) {
+		int right = a.x + maxw - *w, low = a.y + maxh - *h;
+		v->px = v->px > right ? right : v->px;
+		v->y = v->y > low ? low : v->y;
+		v->px = v->px < a.x ? a.x : v->px;
+		v->y = v->y < a.y ? a.y : v->y;
+	}
+	return cut;
+}
+
 static void on_commit(struct wl_listener *l, void *data) {
 	(void)data;
 	struct view *v = wl_container_of(l, v, commit);
@@ -835,6 +858,16 @@ static void on_commit(struct wl_listener *l, void *data) {
 		}
 		if (S.grab != v && !v->top->current.resizing) {
 			v->pin = 0; /* the program has caught up with the last size */
+		}
+	}
+	int w = v->top->base->geometry.width, h = v->top->base->geometry.height;
+	if (w != v->seen_w || h != v->seen_h) {
+		bool grew = w > v->seen_w || h > v->seen_h;
+		v->seen_w = w;
+		v->seen_h = h;
+		if (!v->pin && S.grab != v && !v->maximized && !v->fullscreen &&
+				keep_on_screen(v, &w, &h, grew)) {
+			v_resize(v, w, h); /* asked once per size, it may refuse */
 		}
 	}
 	view_frame(v, false);
@@ -1101,7 +1134,9 @@ static void on_x_configure(struct wl_listener *l, void *data) {
 	} else if (v->maximized || v->fullscreen) {
 		v_resize(v, v->x->width, v->x->height); /* repeat what it has */
 	} else { /* it may pick its size, we keep its place */
-		v_resize(v, e->width, e->height);
+		int w = e->width, h = e->height;
+		keep_on_screen(v, &w, &h, w > v->x->width || h > v->x->height);
+		v_resize(v, w, h);
 		view_frame(v, false);
 	}
 }
