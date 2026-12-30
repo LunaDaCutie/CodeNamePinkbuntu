@@ -7,10 +7,10 @@ W=1280; H=800
 # programs in the menus, and a terminal in place of the file manager.
 kill $PINX; wait $PINX
 mkdir -p /tmp/stub /tmp/home /tmp/data/applications
-printf '#!/bin/sh\nexec xterm\n' >/tmp/stub/pinx-open
+printf '#!/bin/sh\nexec pinxterm\n' >/tmp/stub/pinx-open
 for p in thunar xdg-open nmcli nmtui sudo; do printf '#!/bin/sh\n' >/tmp/stub/$p; done
 chmod +x /tmp/stub/*
-printf '[Desktop Entry]\nType=Application\nName=Term\nExec=xterm\nCategories=System;\n' \
+printf '[Desktop Entry]\nType=Application\nName=Term\nExec=pinxterm\nCategories=System;\n' \
 	>/tmp/data/applications/term.desktop
 export HOME=/tmp/home XDG_DATA_DIRS=/tmp/data PATH="/tmp/stub:$PATH"
 cd /tmp/home
@@ -49,7 +49,7 @@ while [ $i -lt ${STEPS:-160} ]; do
 	12) key ctrl+alt+$([ $((RANDOM % 2)) = 0 ] && echo Left || echo Right) ;;
 	13) key ctrl+alt+shift+$([ $((RANDOM % 2)) = 0 ] && echo Left || echo Right) ;;
 	14) key alt+F4 ;;
-	15) [ "$(pgrep -c xterm)" -lt 25 ] && key ctrl+alt+t ;;
+	15) [ "$(pgrep -c pinxterm)" -lt 25 ] && key ctrl+alt+t ;;
 	esac
 done
 xdotool keyup alt mouseup 1 mouseup 3 mousemove 500 400; key Escape; key Escape; sleep .5

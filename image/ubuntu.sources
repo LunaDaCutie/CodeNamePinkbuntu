@@ -1,0 +1,12 @@
+# The whole Ubuntu archive, as on stock Ubuntu.
+Types: deb
+URIs: http://archive.ubuntu.com/ubuntu/
+Suites: @NAME@ @NAME@-updates @NAME@-backports
+Components: main universe restricted multiverse
+Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg
+
+Types: deb
+URIs: http://security.ubuntu.com/ubuntu/
+Suites: @NAME@-security
+Components: main universe restricted multiverse
+Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg

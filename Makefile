@@ -1,4 +1,4 @@
-# make           the desktop (X11)
+# make           the desktop (X11) and its terminal
 # make wayland   the optional Wayland mode
 # Build output goes in $(B); keep it on the Linux disk under WSL for speed.
 B ?= build
@@ -12,11 +12,18 @@ SCANNER ?= wayland-scanner
 XDG = $(B)/xdg-shell-protocol.h
 HDR = $(wildcard src/*.h)
 
+all: $(B)/pinx $(B)/pinxterm
+
 $(B)/pinx: src/pinx.c src/paint-x11.c src/draw.c src/panel.c src/menu.c \
 		$(HDR)
 	@mkdir -p $(B)
 	$(CC) $(CFLAGS) $(WARN) $(call PKG,--cflags $(XPKGS)) $(LDFLAGS) -o $@ \
 		$(filter %.c,$^) $(call PKG,--libs $(XPKGS)) -lm
+
+$(B)/pinxterm: src/pinxterm.c
+	@mkdir -p $(B)
+	$(CC) $(CFLAGS) $(WARN) $(call PKG,--cflags x11 xft) $(LDFLAGS) -o $@ $< \
+		$(call PKG,--libs x11 xft fontconfig) -lutil
 
 wayland: $(B)/pinx-wayland
 $(B)/pinx-wayland: src/pinx-wayland.c src/paint-wayland.c src/draw.c \
@@ -31,6 +38,6 @@ $(XDG):
 		wayland-protocols)/stable/xdg-shell/xdg-shell.xml $@
 
 clean:
-	rm -f $(B)/pinx $(B)/pinx-wayland $(XDG)
+	rm -f $(B)/pinx $(B)/pinxterm $(B)/pinx-wayland $(XDG)
 
-.PHONY: clean wayland
+.PHONY: all clean wayland

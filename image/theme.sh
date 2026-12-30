@@ -7,7 +7,12 @@ mkdir -p "$S/pinx" "$S/xsessions" "$S/icons/Pinx" "$S/themes/Pinx/gtk-3.0" \
 	"$S/glib-2.0/schemas" "$R/usr/local/bin" "$R/etc/xdg" "$R/etc/gtk-3.0" "$R/etc/X11"
 cp -r --no-preserve=mode config/etc/. "$R/etc/"
 install -m755 "$HOME/.local/share/customubuntu/build/pinx" \
-	"$HOME/.local/share/customubuntu/build/pinx-wayland" config/bin/* "$R/usr/local/bin/"
+	"$HOME/.local/share/customubuntu/build/pinx-wayland" \
+	"$HOME/.local/share/customubuntu/build/pinxterm" config/bin/* "$R/usr/local/bin/"
+# What other programs look for when they want a terminal.
+for l in x-terminal-emulator xdg-terminal-exec; do
+	ln -sf pinxterm "$R/usr/local/bin/$l"
+done
 # Spare copies for the Wayland mode, used once an upgrade drops Ubuntu's own.
 mkdir -p "$R/usr/local/lib/pinx"
 for l in libwlroots-0.19.so libliftoff.so.0 libdisplay-info.so.3 libseat.so.1; do
@@ -18,7 +23,7 @@ for l in libwlroots-0.19.so libliftoff.so.0 libdisplay-info.so.3 libseat.so.1; d
 	done
 	[ -e "$R/usr/local/lib/pinx/$l" ] || { echo "missing $l"; exit 1; }
 done
-install -m644 config/bashrc config/xterm.ad image/brand.sh image/services.sh wallpapers/CREDITS.md "$S/pinx/"
+install -m644 config/bashrc image/brand.sh image/services.sh wallpapers/CREDITS.md "$S/pinx/"
 install -m644 wallpapers/classic-default.png "$S/pinx/wallpaper.png"
 cp -r --no-preserve=mode config/fastfetch "$R/etc/xdg/"
 install -m644 logo/pinkbuntu.txt "$S/pinx/logo.txt"
@@ -27,8 +32,8 @@ mkdir -p "$S/icons/hicolor/scalable/apps" "$S/pinx/browser" \
 install -m644 config/browser/start.html config/browser/SearchEngines \
 	config/browser/logo.png "$S/pinx/browser/"
 install -m644 config/browser/pinkbuntu-browser.desktop "$S/applications/"
-# One browser and one terminal in the menu: ours, not a second entry for what
-# they are built on.
+# One browser and one terminal in the menu: ours, not a second entry for
+# NetSurf, or for the xterm of older versions.
 for f in netsurf-gtk debian-xterm debian-uxterm; do
 	printf '[Desktop Entry]\nType=Application\nName=%s\nExec=true\nNoDisplay=true\n' $f \
 		>"$R/usr/local/share/applications/$f.desktop"

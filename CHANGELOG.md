@@ -2,6 +2,29 @@
 
 Newest first. Everything so far is a test version.
 
+## 0.3: PinxTerm (30 December 2026)
+
+**New**
+
+- PinxTerm, our own small terminal, replaces xterm. It needs less than half of
+  xterm's own memory and prints long output faster. Ctrl+Shift+C and V copy and
+  paste, Shift+Page Up looks back.
+
+**Better**
+
+- The first start asks for your city or country in plain words, in any
+  spelling of upper and lower case. `sudo pinkbuntu-timezone` changes it later.
+- `apt` reaches the whole Ubuntu archive: main, universe, restricted and
+  multiverse, with updates, security and backports. `add-apt-repository` works
+  too.
+
+**Fixed**
+
+- Clicking a window now always switches to it, also after another program took
+  the keyboard for itself.
+- Programs that start slowly no longer pull the keyboard away from the window
+  you are in.
+
 ## 0.2: the first image you can flash (30 December 2026)
 
 **New**

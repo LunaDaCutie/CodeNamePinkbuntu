@@ -52,17 +52,7 @@ while :; do
 done
 unset pass again
 if [ "$(readlink /etc/localtime)" = /usr/share/zoneinfo/Etc/UTC ]; then
-	while :; do
-		printf '\n  Time zone, like Europe/Paris or America/New_York (Enter for UTC): '
-		IFS= read -r tz || break
-		[ -n "$tz" ] || break
-		case "$tz" in
-		*..* | /* | *[!A-Za-z0-9/_+-]*) ;;
-		*) [ -f "/usr/share/zoneinfo/$tz" ] &&
-			ln -sf "/usr/share/zoneinfo/$tz" /etc/localtime && break ;;
-		esac
-		echo "  There is no zone with that name."
-	done
+	pinkbuntu-timezone
 fi
 rm -f "$flag"
 sync

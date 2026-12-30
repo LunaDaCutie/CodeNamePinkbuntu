@@ -8,7 +8,7 @@ cd "$(dirname "$0")/.."
 D="$HOME/.local/share/customubuntu"; V="${VMDIR:-$D/vm}"; ROOT="$V/root"
 PKGS="linux-image-generic systemd-sysv dbus dbus-user-session libpam-systemd
  udev kmod libpangocairo-1.0-0 libxrandr2 xserver-xorg-core
- xserver-xorg-input-libinput xserver-xorg-video-intel xinit xauth xterm
+ xserver-xorg-input-libinput xserver-xorg-video-intel xinit xauth libxft2
  thunar humanity-icon-theme gsettings-desktop-schemas tzdata
  fastfetch fonts-ubuntu xkb-data libgl1-mesa-dri iproute2 less"
 # Open graphics drivers for old cards. The last line has no kernel driver to
@@ -19,7 +19,7 @@ PKGS="$PKGS xserver-xorg-video-ati xserver-xorg-video-amdgpu
  xserver-xorg-video-vesa xserver-xorg-legacy"
 # Wayland mode, network, and what release upgrades need.
 PKGS="$PKGS libwlroots-0.19 xwayland systemd-resolved ca-certificates sudo
- ubuntu-release-upgrader-core network-manager wpasupplicant wireless-regdb
+ ubuntu-release-upgrader-core software-properties-common network-manager wpasupplicant wireless-regdb
  polkitd netplan.io"
 # The browser's engine.
 PKGS="$PKGS netsurf-gtk"
@@ -81,7 +81,7 @@ unpack() {
 	cp "$V"/debs/*.deb "$ROOT/var/cache/apt/archives/"
 	mkdir -p "$ROOT/var/lib/apt/lists"
 	cp "$V"/apt/lists/*ubuntu* "$ROOT/var/lib/apt/lists/" 2>/dev/null || true
-	cp /etc/apt/sources.list.d/ubuntu.sources "$V/ubuntu.sources"
+	sed "s/@NAME@/$VERSION_CODENAME/g" image/ubuntu.sources >"$V/ubuntu.sources"
 
 	dpkg-deb -x "$V"/debs/humanity-icon-theme_*.deb "$V/hum"
 	sh image/theme.sh "$ROOT" "$V/hum/usr/share/icons"

@@ -78,7 +78,7 @@ ready-made image has NoirGuard added this way.
   no lists; click "Update list" in it to download them. It is a build of a
   separate project whose code is not in this repo.
 - Office: AbiWord and Gnumeric, which open and save Word and Excel files.
-- Files: Thunar. Terminal: xterm.
+- Files: Thunar. Terminal: PinxTerm, our own (`src/pinxterm.c`).
 
 Alt+F1 opens the menus; the arrow keys reach all of them, network included.
 

@@ -493,22 +493,41 @@ static struct client *find(Window w) {
 	return NULL;
 }
 
-/* Clicks on unfocused windows come to us first; Alt+drag always does. */
+/*
+ * Every click comes to us first, then goes on to the program. That holds for
+ * the active window too: if a program took the keyboard behind our back, a
+ * click must still bring it to the window that was clicked. The active window
+ * gets its scroll wheel directly.
+ */
 static void grab_buttons(struct client *c, bool focused) {
-	unsigned locks[] = { 0, LockMask, S.numlock, S.numlock | LockMask };
 	XUngrabButton(S.dpy, AnyButton, AnyModifier, c->win);
-	if (!focused) {
-		XGrabButton(S.dpy, AnyButton, AnyModifier, c->win, False,
-			ButtonPressMask, GrabModeSync, GrabModeAsync, None, None);
-		return;
+	for (int b = focused ? Button1 : AnyButton;
+			b <= (focused ? Button3 : AnyButton); b++) {
+		XGrabButton(S.dpy, b, AnyModifier, c->win, False, ButtonPressMask,
+			GrabModeSync, GrabModeAsync, None, None);
 	}
-	for (int i = 0; i < 4; i++) {
-		for (int b = Button1; b <= Button3; b += 2) {
-			XGrabButton(S.dpy, b, ALT | locks[i], c->win, False,
-				ButtonPressMask, GrabModeSync, GrabModeAsync, None, None);
-			XGrabButton(S.dpy, b, SUPER | locks[i], c->win, False,
-				ButtonPressMask, GrabModeSync, GrabModeAsync, None, None);
+}
+
+static Bool is_time(Display *d, XEvent *e, XPointer arg) {
+	(void)d;
+	(void)arg;
+	return e->type == PropertyNotify && e->xproperty.window == S.check;
+}
+
+static void give_keyboard(struct client *c) {
+	if (!c->no_input) {
+		XSetInputFocus(S.dpy, c->win, RevertToPointerRoot, CurrentTime);
+	}
+	if (c->take_focus) {
+		if (!S.now) {
+			/* Time 0 would mean "whenever you get to it": a slow program could
+			 * then take the keyboard long after another window got it. */
+			XEvent e;
+			set_prop(S.check, NET_CHECK, XA_WINDOW, &S.check, 1);
+			XIfEvent(S.dpy, &e, is_time, NULL);
+			S.now = e.xproperty.time;
 		}
+		send_protocol(c, WM_TAKE_FOCUS);
 	}
 }
 
@@ -542,12 +561,7 @@ static void focus_client(struct client *c, bool reorder) {
 	if (!c) {
 		XSetInputFocus(S.dpy, S.check, RevertToPointerRoot, CurrentTime);
 	} else {
-		if (!c->no_input) {
-			XSetInputFocus(S.dpy, c->win, RevertToPointerRoot, CurrentTime);
-		}
-		if (c->take_focus) {
-			send_protocol(c, WM_TAKE_FOCUS);
-		}
+		give_keyboard(c);
 	}
 	set_prop(S.root, NET_ACTIVE, XA_WINDOW, &w, 1);
 }
@@ -952,7 +966,7 @@ static void manage(Window w, bool existing) {
 	S.task[S.n++] = c;
 
 	XAddToSaveSet(S.dpy, w); /* the window survives if we do not */
-	XSelectInput(S.dpy, w, PropertyChangeMask);
+	XSelectInput(S.dpy, w, PropertyChangeMask | FocusChangeMask);
 	XSetWindowBorderWidth(S.dpy, w, 0);
 	c->skip_unmap = wa.map_state != IsUnmapped;
 	XReparentWindow(S.dpy, w, c->frame, border(c), title_h(c));
@@ -1431,6 +1445,8 @@ static void on_button(XButtonEvent *e) {
 	}
 	if (c != S.focus || S.mru[0] != c) {
 		focus_client(c, true);
+	} else {
+		give_keyboard(c);
 	}
 	if (e->window != c->win) {
 		title_press(c, e);
@@ -1679,7 +1695,8 @@ static void init(void) {
 	S.top = plain_window(0, 0, 10, PANEL_H, ButtonPressMask);
 	S.bottom = plain_window(0, 0, 10, PANEL_H, ButtonPressMask);
 	/* Proves to programs that a window manager runs; also a focus parking spot. */
-	S.check = plain_window(-10, -10, 1, 1, KeyPressMask);
+	S.check = plain_window(-10, -10, 1, 1,
+		KeyPressMask | PropertyChangeMask);
 	XMapWindow(S.dpy, S.check);
 	set_prop(S.root, NET_CHECK, XA_WINDOW, &S.check, 1);
 	set_prop(S.check, NET_CHECK, XA_WINDOW, &S.check, 1);
@@ -1734,6 +1751,15 @@ static void handle(XEvent *e) {
 		break;
 	case MotionNotify:
 		on_motion(&e->xmotion);
+		break;
+	case FocusIn:
+		/* A program helped itself to the keyboard: give it back. */
+		c = find(e->xfocus.window);
+		if (c && S.focus && c != S.focus && e->xfocus.window == c->win &&
+				e->xfocus.mode == NotifyNormal &&
+				e->xfocus.detail != NotifyPointer) {
+			give_keyboard(S.focus);
+		}
 		break;
 	case MapRequest:
 		c = find(e->xmaprequest.window);
