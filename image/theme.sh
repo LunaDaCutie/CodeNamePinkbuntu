@@ -4,8 +4,10 @@
 set -e
 R="$1"; S="$R/usr/share"
 mkdir -p "$S/pinx" "$S/xsessions" "$S/icons/Pinx" "$S/themes/Pinx/gtk-3.0" \
-	"$S/glib-2.0/schemas" "$R/usr/local/bin" "$R/etc/xdg" "$R/etc/gtk-3.0"
-install -m755 "$HOME/.local/share/customubuntu/build/pinx" config/bin/* "$R/usr/local/bin/"
+	"$S/glib-2.0/schemas" "$R/usr/local/bin" "$R/etc/xdg" "$R/etc/gtk-3.0" "$R/etc/X11"
+cp -r --no-preserve=mode config/etc/. "$R/etc/"
+install -m755 "$HOME/.local/share/customubuntu/build/pinx" \
+	"$HOME/.local/share/customubuntu/build/pinx-wayland" config/bin/* "$R/usr/local/bin/"
 install -m644 config/bashrc config/xterm.ad image/brand.sh wallpapers/CREDITS.md "$S/pinx/"
 install -m644 wallpapers/classic-default.png "$S/pinx/wallpaper.png"
 cp -r --no-preserve=mode config/fastfetch "$R/etc/xdg/"

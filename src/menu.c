@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <unistd.h>
 #include <sys/stat.h>
 
 static struct item *add(struct menu *m, const char *label, enum action act,
@@ -218,6 +219,13 @@ static struct menu *build_places(void) {
 static struct menu *build_system(bool no_power) {
 	struct menu *m = new_menu();
 	add(m, "Log Out", ACT_LOGOUT, NULL);
+	/* Logging out starts the other mode, as login is automatic. */
+	const char *mode = getenv("PINX_SESSION");
+	if (!no_power && mode && !strcmp(mode, "Wayland")) {
+		add(m, "Switch to X11", ACT_LOGOUT, "pinx-mode x11");
+	} else if (!no_power && access("/usr/local/bin/pinx-wayland", X_OK) == 0) {
+		add(m, "Switch to Wayland", ACT_LOGOUT, "pinx-mode wayland");
+	}
 	/* Under WSL, these would stop the machine we are developing on. */
 	if (!no_power) {
 		struct menu *s = new_menu();

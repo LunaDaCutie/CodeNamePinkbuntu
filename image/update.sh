@@ -15,10 +15,6 @@ cat >"$P/update.sh" <<X
 [ -z "$*" ] || apt-get install -y -o Dpkg::Options::=--force-confold --no-download \
 	--no-install-recommends $* || exit 1
 apt-get clean
-# the desktop was called plume at first
-rm -rf /usr/share/plume /usr/share/themes/Plume /usr/share/icons/Plume \
-	/usr/share/xsessions/plume.desktop /usr/local/bin/plume* \
-	/usr/share/glib-2.0/schemas/90_plume.gschema.override
 cp -r --no-preserve=ownership /mnt/files/. /
 sh /usr/share/pinx/brand.sh
 /usr/lib/x86_64-linux-gnu/glib-2.0/glib-compile-schemas /usr/share/glib-2.0/schemas

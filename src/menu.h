@@ -3,7 +3,6 @@
 #define PINX_MENU_H
 
 #include <stdbool.h>
-#include <X11/Xlib.h>
 
 enum action { ACT_NONE, ACT_SPAWN, ACT_SPAWN_TERM, ACT_LOGOUT };
 
@@ -21,7 +20,8 @@ struct menu {
 	int n;
 	/* filled in while the menu is on screen */
 	int x, y, w, rows, scroll, hover;
-	Window win;
+	unsigned long win; /* X11 window */
+	struct wlr_scene_buffer *node; /* Wayland picture */
 };
 
 enum { MENU_APPS, MENU_PLACES, MENU_SYSTEM, MENU_COUNT };

@@ -6,18 +6,40 @@ A light, dark pink desktop for old netbooks, on a small Ubuntu 26.04 base.
 It has the classic two-panel layout of Ubuntu 11.x. Goals: idle under 1 GB of
 RAM and usable on an Intel Atom N455 with GMA 3150 graphics.
 
-It is an X11 window manager with the panels built in: no compositor and no
-Wayland session. The older Wayland version is kept under the tag
-`wayland-version`.
+The desktop is one small X11 window manager with the panels built in and no
+compositor. Newer PCs can use the optional Wayland mode instead: System >
+Switch to Wayland, or `pinx-mode wayland`. The first, Wayland-only version is
+kept under the tag `wayland-version`.
 
 Work in progress. The desktop is called Pinx.
 
-- `src/` the window manager and panels (one program)
+- `src/` the window manager and panels, `pinx` (X11) and `pinx-wayland`
 - `config/` terminal, shell, fetch and GTK theme
 - `logo/` the logo and its ASCII art
 - `wallpapers/` classic Ubuntu wallpapers in pink, see `CREDITS.md` there
 - `image/` builds and runs a test disk in QEMU
 - `tests/` runs the desktop on an invisible screen with simulated input
+
+## Old hardware
+
+Any 64-bit PC is meant to work, back to the first ones from 2003. Only open
+drivers are used:
+
+- Intel GMA 900, 950, 3100, 3150: Intel's own old X driver
+- newer Intel, ATI/AMD Radeon and NVIDIA: the kernel's drivers
+- ATI Rage 128, Matrox, VIA: their old X drivers
+- anything else, and GMA 500/600/3600: a plain picture without 3D
+
+Tested so far only in emulation (first Opteron, Core 2 class CPU, 1 GB of RAM),
+not yet on real old graphics chips.
+
+## Upgrading
+
+Pinkbuntu uses Ubuntu's own packages, so it follows Ubuntu's releases. When a
+new one is out, run `do-release-upgrade`. The name, desktop and settings stay.
+
+The test image logs in by itself and `sudo` asks for no password. Do not use
+it as it is on a PC that others can reach.
 
 Not affiliated with or endorsed by Canonical. Ubuntu is a trademark of
 Canonical Ltd.

@@ -1,46 +1,8 @@
 #define _GNU_SOURCE
 #include "draw.h"
 
-#include <cairo-xlib.h>
+#include <math.h>
 #include <pango/pangocairo.h>
-#include <stdio.h>
-#include <stdlib.h>
-
-static Display *dpy;
-static cairo_t *measure;
-
-void draw_init(Display *d) {
-	dpy = d;
-	cairo_surface_t *s = cairo_image_surface_create(CAIRO_FORMAT_A8, 1, 1);
-	measure = cairo_create(s);
-	cairo_surface_destroy(s);
-}
-
-cairo_t *paint_begin(int w, int h) {
-	int scr = DefaultScreen(dpy);
-	Pixmap pm = XCreatePixmap(dpy, DefaultRootWindow(dpy), w > 0 ? w : 1,
-		h > 0 ? h : 1, DefaultDepth(dpy, scr));
-	cairo_surface_t *s = cairo_xlib_surface_create(dpy, pm,
-		DefaultVisual(dpy, scr), w > 0 ? w : 1, h > 0 ? h : 1);
-	cairo_t *cr = cairo_create(s);
-	cairo_surface_destroy(s);
-	return cr;
-}
-
-Pixmap paint_keep(cairo_t *cr, Window win) {
-	cairo_surface_t *s = cairo_get_target(cr);
-	Pixmap pm = cairo_xlib_surface_get_drawable(s);
-	cairo_surface_flush(s);
-	cairo_destroy(cr);
-	XSetWindowBackgroundPixmap(dpy, win, pm);
-	XClearWindow(dpy, win);
-	return pm;
-}
-
-void paint_end(cairo_t *cr, Window win) {
-	/* the window keeps the picture alive after we let go of it */
-	XFreePixmap(dpy, paint_keep(cr, win));
-}
 
 static void rgb_parts(uint32_t c, double out[3]) {
 	out[0] = ((c >> 16) & 255) / 255.0;
@@ -98,6 +60,12 @@ void text(cairo_t *cr, double x, double cy, double maxw, uint32_t rgb,
 }
 
 int text_width(const char *s, bool bold) {
+	static cairo_t *measure;
+	if (!measure) {
+		cairo_surface_t *a8 = cairo_image_surface_create(CAIRO_FORMAT_A8, 1, 1);
+		measure = cairo_create(a8);
+		cairo_surface_destroy(a8);
+	}
 	PangoLayout *l = make_layout(measure, bold, s);
 	int w;
 	pango_layout_get_pixel_size(l, &w, NULL);
@@ -114,4 +82,22 @@ void heart(cairo_t *cr, double x, double y, double s, uint32_t rgb) {
 		x + s / 2, y + s * .92);
 	set_col(cr, rgb);
 	cairo_fill(cr);
+}
+
+void round_top(cairo_t *cr, double w, double h, double r) {
+	cairo_new_path(cr);
+	cairo_move_to(cr, 0, h);
+	cairo_arc(cr, r, r, r, M_PI, 1.5 * M_PI);
+	cairo_arc(cr, w - r, r, r, 1.5 * M_PI, 2 * M_PI);
+	cairo_line_to(cr, w, h);
+	cairo_close_path(cr);
+}
+
+void logo(cairo_t *cr, double cx, double cy, bool plain) {
+	set_col(cr, plain ? 0xFFFFFF : COL_ACCENT);
+	cairo_set_line_width(cr, 2);
+	cairo_new_path(cr);
+	cairo_arc(cr, cx, cy, 8, 0, 2 * M_PI);
+	cairo_stroke(cr);
+	heart(cr, cx - 4.5, cy - 4, 9, plain ? 0xFFFFFF : COL_TEXT);
 }

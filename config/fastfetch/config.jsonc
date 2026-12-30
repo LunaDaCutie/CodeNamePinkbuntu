@@ -14,7 +14,7 @@
     { "type": "separator", "string": "~" },
     { "type": "os", "key": "OS      " },
     { "type": "kernel", "key": "Kernel  " },
-    { "type": "custom", "key": "Desktop ", "format": "Pinx (X11)" },
+    { "type": "command", "key": "Desktop ", "text": "pinx-mode" },
     { "type": "custom", "key": "Theme   ", "format": "Classic Pink Dark" },
     { "type": "terminal", "key": "Terminal" },
     { "type": "shell", "key": "Shell   " },

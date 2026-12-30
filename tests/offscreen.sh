@@ -1,6 +1,6 @@
 #!/bin/bash
 # Runs a scenario against pinx on an invisible X display, with real input.
-#   tests/offscreen.sh scenario.sh outdir
+#   tests/offscreen.sh scenario.sh outdir   (BIN=pinx-wayland for that mode)
 # Everything happens in a private namespace: nothing on the system changes.
 cd "$(dirname "$0")/.."
 if [ -z "$PINX_NS" ]; then
@@ -22,7 +22,7 @@ mkdir -m 700 /tmp/run
 until_ok() { for _ in $(seq 40); do "$@" >/dev/null 2>&1 && return; sleep .1; done
 	echo "TIMEOUT: $*"; return 1; }
 until_ok xdotool getdisplaygeometry || { cat /tmp/xvfb.log; exit 1; }
-"$B/pinx" >"$OUT/pinx.log" 2>&1 &
+"$B/${BIN:-pinx}" >"$OUT/pinx.log" 2>&1 &
 PINX=$!
 sleep .8
 shot() { sleep "${2:-.3}"; xwd -root -silent -out "$OUT/$1.xwd"; }

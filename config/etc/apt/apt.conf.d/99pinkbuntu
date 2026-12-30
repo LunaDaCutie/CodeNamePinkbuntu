@@ -1,0 +1,2 @@
+// Ubuntu updates replace the name file; put Pinkbuntu's name back.
+DPkg::Post-Invoke { "[ ! -e /usr/share/pinx/brand.sh ] || sh /usr/share/pinx/brand.sh || true"; };

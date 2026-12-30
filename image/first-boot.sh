@@ -16,7 +16,7 @@ apt-get clean
 /usr/lib/x86_64-linux-gnu/glib-2.0/glib-compile-schemas /usr/share/glib-2.0/schemas
 ln -sf @TZ@ /etc/localtime
 echo 'LABEL=pinx / ext4 defaults 0 1' >/etc/fstab
-useradd -m -s /bin/bash -G video,input,render luna
+useradd -m -s /bin/bash -G video,input,render,sudo luna
 for d in Documents Downloads Music Pictures Videos; do mkdir -p /home/luna/$d; done
 # tty1 logs straight in and starts the desktop; logging out returns here.
 mkdir -p /etc/systemd/system/getty@tty1.service.d
@@ -32,6 +32,9 @@ if [ "$(tty)" = /dev/tty1 ]; then
 fi
 X
 sh /usr/share/pinx/brand.sh
+echo pinkbuntu >/etc/hostname
+echo "127.0.0.1 localhost pinkbuntu" >/etc/hosts
+touch /home/luna/.hushlogin
 chown -R luna:luna /home/luna
 systemctl set-default multi-user.target
 systemctl enable systemd-networkd systemd-resolved 2>/dev/null

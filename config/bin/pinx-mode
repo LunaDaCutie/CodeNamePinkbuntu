@@ -1,0 +1,9 @@
+#!/bin/sh
+# pinx-mode            print the running mode
+# pinx-mode x11        use X11 from the next login (the default)
+# pinx-mode wayland    use Wayland from the next login
+case "$1" in
+"") echo "Pinx (${PINX_SESSION:-X11})" ;;
+x11 | wayland) mkdir -p "$HOME/.config/pinx" && echo "$1" >"$HOME/.config/pinx/mode" ;;
+*) echo "usage: pinx-mode [x11|wayland]"; exit 1 ;;
+esac

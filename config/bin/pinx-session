@@ -1,16 +1,47 @@
 #!/bin/sh
-# Starts the X server with pinx in it, at login on the first console.
+# Starts the desktop at login on the first console: X11, unless Wayland was
+# picked with pinx-mode or the System menu.
 log="$HOME/.pinx.log"
 : >"$log"
 # Slow PCs can get here before the graphics driver has finished loading.
 udevadm settle --timeout=20 2>/dev/null
+if [ "$(cat "$HOME/.config/pinx/mode" 2>/dev/null)" = wayland ]; then
+	for try in 1 2 3; do
+		pinx-wayland >>"$log" 2>&1
+		code=$?
+		[ $code -eq 0 ] && exit 0 # logged out
+		echo "pinx-session: Wayland mode ended with code $code" >>"$log"
+		# 3: the GPU could not show a picture, so draw on the CPU instead
+		[ $code -eq 3 ] && export WLR_RENDERER=pixman
+		sleep 1
+	done
+	echo "pinx-session: going back to X11" >>"$log"
+	pinx-mode x11
+fi
+# Old Intel graphics do best with their own driver, so ask for it by name.
+# PINX_GMA=1 tries it anywhere, PINX_GMA=0 never.
+gma="${PINX_GMA:-}"
+if [ -z "$gma" ]; then
+	for d in "${PCI:-/sys/bus/pci/devices}"/*; do
+		id="$(cat "$d/class" "$d/vendor" "$d/device" 2>/dev/null | tr -d '\n')"
+		case "$id" in # class 0x03xxxx, vendor 0x8086, device
+		0x03*0x80860x3577 | 0x03*0x80860x2562 | 0x03*0x80860x358[2e] | \
+		0x03*0x80860x2572 | 0x03*0x80860x258[2a] | 0x03*0x80860x2592 | \
+		0x03*0x80860x2772 | 0x03*0x80860x27a2 | 0x03*0x80860x27ae | \
+		0x03*0x80860x29[bcd]2 | 0x03*0x80860xa0[01]1) gma=1 ;;
+		esac
+	done
+fi
 tries=0
 while [ $tries -lt 5 ]; do
-	began=$(date +%s)
-	startx /usr/local/bin/pinx-x -- -nolisten tcp "vt${XDG_VTNR:-1}" >>"$log" 2>&1
-	# A session that lasted a while ended because someone logged out.
-	[ $(($(date +%s) - began)) -gt 8 ] && exit 0
+	rm -f "$HOME/.pinx-started"
+	set --
+	[ "$gma" = 1 ] && set -- -config pinx-gma.conf
+	startx /usr/local/bin/pinx-x -- "$@" -nolisten tcp "vt${XDG_VTNR:-1}" >>"$log" 2>&1
+	# Once pinx has run, the session ended because someone logged out.
+	[ -e "$HOME/.pinx-started" ] && exit 0
 	tries=$((tries + 1))
+	gma=0 # it did not work; let the X server choose
 	sleep 1
 done
 echo "The desktop could not start. Details are in $log"

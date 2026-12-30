@@ -27,6 +27,7 @@
 
 #include "draw.h"
 #include "menu.h"
+#include "paint-x11.h"
 
 #define NWS 4
 #define MAXC 256
@@ -258,14 +259,7 @@ static void draw_top(void) {
 		S.menu_x[i + 1] = end;
 		x = end + 8;
 	}
-	/* the Pinkbuntu logo: a heart in a ring */
-	bool open = S.menu_open == MENU_APPS;
-	set_col(cr, open ? 0xFFFFFF : COL_ACCENT);
-	cairo_set_line_width(cr, 2);
-	cairo_new_path(cr);
-	cairo_arc(cr, 14, 12, 8, 0, 2 * M_PI);
-	cairo_stroke(cr);
-	heart(cr, 9.5, 8, 9, open ? 0xFFFFFF : COL_TEXT);
+	logo(cr, 14, 12, S.menu_open == MENU_APPS);
 	char buf[64];
 	time_t now = time(NULL);
 	struct tm tm;
@@ -361,12 +355,7 @@ static void draw_title(struct client *c, int w) {
 	cairo_save(cr);
 	cairo_translate(cr, 1, 1);
 	double r = c->maximized ? 0 : 6;
-	cairo_new_path(cr);
-	cairo_move_to(cr, 0, TITLE_H);
-	cairo_arc(cr, r, r, r, M_PI, 1.5 * M_PI);
-	cairo_arc(cr, w - 2 - r, r, r, 1.5 * M_PI, 2 * M_PI);
-	cairo_line_to(cr, w - 2, TITLE_H);
-	cairo_close_path(cr);
+	round_top(cr, w - 2, TITLE_H, r);
 	fill_bar(cr, w - 2, TITLE_H - 1);
 	cairo_restore(cr);
 	for (int i = 0; i < 3; i++) { /* close, minimize, maximize */
@@ -1177,6 +1166,9 @@ static void menu_activate(int level) {
 	char *cmd = it->cmd ? strdup(it->cmd) : NULL;
 	close_menu();
 	if (act == ACT_LOGOUT) {
+		if (cmd && system(cmd) != 0) { /* picks the mode to start next */
+			fprintf(stderr, "pinx: could not switch mode\n");
+		}
 		S.quit = true;
 	} else if (act == ACT_SPAWN || act == ACT_SPAWN_TERM) {
 		spawn(cmd, act == ACT_SPAWN_TERM);
@@ -1661,7 +1653,7 @@ static void init(void) {
 		SubstructureNotifyMask | StructureNotifyMask);
 	XSync(S.dpy, False);
 	starting = 0;
-	draw_init(S.dpy);
+	paint_init(S.dpy);
 	XInternAtoms(S.dpy, atom_names, ATOM_COUNT, False, S.a);
 	int err;
 	if (!XRRQueryExtension(S.dpy, &S.randr, &err)) {
@@ -1807,6 +1799,7 @@ int main(void) {
 		return 1;
 	}
 	setenv("XDG_CURRENT_DESKTOP", "Pinx", 1);
+	setenv("PINX_SESSION", "X11", 1);
 	init();
 
 	while (!stop && !S.quit) {

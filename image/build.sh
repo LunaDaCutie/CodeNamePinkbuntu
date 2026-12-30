@@ -10,16 +10,33 @@ PKGS="linux-image-generic systemd-sysv dbus dbus-user-session libpam-systemd
  xserver-xorg-input-libinput xserver-xorg-video-intel xinit xauth xterm
  thunar humanity-icon-theme gsettings-desktop-schemas tzdata
  fastfetch fonts-ubuntu xkb-data libgl1-mesa-dri iproute2 less"
+# Open graphics drivers for old cards. The last line has no kernel driver to
+# lean on; xserver-xorg-legacy lets X run as root for those cards only.
+PKGS="$PKGS xserver-xorg-video-ati xserver-xorg-video-amdgpu
+ xserver-xorg-video-nouveau xserver-xorg-video-fbdev
+ xserver-xorg-video-r128 xserver-xorg-video-mga xserver-xorg-video-openchrome
+ xserver-xorg-video-vesa xserver-xorg-legacy"
+# Wayland mode, network, and what release upgrades need.
+PKGS="$PKGS libwlroots-0.19 xwayland systemd-resolved ca-certificates sudo
+ ubuntu-release-upgrader-core"
 . /etc/os-release
 mkdir -p "$V/debs"
 
+# Its own fresh package lists, so an outdated PC does not matter.
+apt_() { apt-get -o Dir::State="$V/apt" -o Dir::State::status="$V/empty" \
+	-o Dir::Cache="$V/apt/cache" -o Debug::NoLocking=1 "$@"; }
+
 unpack() {
 	[ -e "$ROOT" ] && { echo "remove $ROOT first"; exit 1; }
+	: >"$V/empty"; mkdir -p "$V/apt/lists/partial" "$V/apt/cache/archives/partial"
+	apt_ update -qq
 	( # everything the desktop needs, resolved as if nothing were installed
-		cd "$V/debs"; : >"$V/empty"
-		apt-get -s -o Dir::State::status="$V/empty" install \
+		cd "$V/debs"
+		apt_ -s install \
 			--no-install-recommends $PKGS | awk '/^Inst/{print $2}' \
-			| xargs -P 6 -n 20 apt-get download -qq
+			| xargs -P 6 -n 20 apt-get -o Dir::State="$V/apt" \
+			-o Dir::State::status="$V/empty" -o Dir::Cache="$V/apt/cache" \
+			download -qq
 	) &
 	local dl=$!
 	(cd "$V" && apt-get download -qq debootstrap && dpkg-deb -x debootstrap_*.deb tool)
@@ -30,7 +47,7 @@ unpack() {
 	wait $dl
 	cp "$V"/debs/*.deb "$ROOT/var/cache/apt/archives/"
 	mkdir -p "$ROOT/var/lib/apt/lists"
-	cp /var/lib/apt/lists/*ubuntu* "$ROOT/var/lib/apt/lists/" 2>/dev/null || true
+	cp "$V"/apt/lists/*ubuntu* "$ROOT/var/lib/apt/lists/" 2>/dev/null || true
 	cp /etc/apt/sources.list.d/ubuntu.sources "$V/ubuntu.sources"
 
 	dpkg-deb -x "$V"/debs/humanity-icon-theme_*.deb "$V/hum"
