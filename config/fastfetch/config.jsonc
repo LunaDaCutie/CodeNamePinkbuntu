@@ -1,0 +1,29 @@
+{
+  "logo": {
+    "source": "ubuntu_old2",
+    "color": { "1": "38;2;255;79;154", "2": "38;2;244;169;196", "3": "38;2;212;83;126" },
+    "padding": { "top": 1, "left": 1, "right": 3 }
+  },
+  "display": {
+    "separator": "  ",
+    "color": { "keys": "1;38;2;255;79;154", "title": "1;38;2;255;143;192" }
+  },
+  "modules": [
+    "title",
+    { "type": "separator", "string": "~" },
+    { "type": "os", "key": "OS      " },
+    { "type": "kernel", "key": "Kernel  " },
+    { "type": "custom", "key": "Desktop ", "format": "Plume (Wayland)" },
+    { "type": "custom", "key": "Theme   ", "format": "Classic Pink Dark" },
+    { "type": "terminal", "key": "Terminal" },
+    { "type": "shell", "key": "Shell   " },
+    { "type": "packages", "key": "Packages" },
+    { "type": "uptime", "key": "Uptime  " },
+    { "type": "cpu", "key": "CPU     " },
+    { "type": "gpu", "key": "GPU     " },
+    { "type": "memory", "key": "Memory  " },
+    { "type": "disk", "key": "Disk    ", "folders": "/" },
+    "break",
+    { "type": "colors", "symbol": "circle" }
+  ]
+}

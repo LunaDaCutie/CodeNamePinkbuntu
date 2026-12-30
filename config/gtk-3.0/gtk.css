@@ -1,0 +1,42 @@
+/* Plume: GTK's own dark theme, in the panel's pinks. */
+@import url("resource:///org/gtk/libgtk/theme/Adwaita/gtk-contained-dark.css");
+@define-color theme_bg_color #2b1420;
+@define-color theme_base_color #1c0c14;
+@define-color theme_fg_color #f4c0d1;
+@define-color theme_text_color #f4c0d1;
+@define-color theme_selected_bg_color #d4537e;
+@define-color theme_selected_fg_color #ffffff;
+
+window, .background, toolbar, menubar, statusbar, headerbar, .titlebar,
+paned, notebook > header, scrollbar, dialog, .sidebar, .sidebar .view {
+  background-color: #2b1420; background-image: none; color: #f4c0d1;
+  border-color: #72243e;
+}
+.view, iconview, treeview.view, textview text { background-color: #1c0c14; color: #f4c0d1; }
+menu, .menu, .context-menu, popover, tooltip { background-color: #2b1420; color: #f4c0d1; border: 1px solid #72243e; }
+menuitem:hover, menubar > menuitem:hover, *:selected, .view:selected,
+iconview:selected, treeview.view:selected, row:selected,
+textview text selection, entry selection {
+  background-color: #d4537e; background-image: none; color: #ffffff;
+}
+button { background-image: none; background-color: #3a1a29; color: #f4c0d1; border-color: #72243e; box-shadow: none; text-shadow: none; }
+button.flat, toolbar button { background-color: transparent; border-color: transparent; }
+button:hover { background-color: #5e2a40; }
+button:checked, button:active { background-color: #d4537e; color: #ffffff; }
+button:disabled { color: #8a5a70; background-color: transparent; }
+entry { background-image: none; background-color: #1c0c14; color: #f4c0d1; border-color: #72243e; }
+entry:focus { border-color: #d4537e; box-shadow: none; }
+scrollbar slider { background-color: #72243e; }
+scrollbar slider:hover { background-color: #d4537e; }
+separator, paned > separator { background-color: #72243e; }
+
+/* Adwaita's own rules for these are more specific than the ones above. */
+menu menuitem:hover, .menu menuitem:hover, .context-menu menuitem:hover,
+menubar > menuitem:hover, .view:selected, .view:selected:focus,
+iconview.view:selected, iconview.view:selected:focus, iconview:selected:focus,
+treeview.view:selected:focus, .sidebar .view:selected, entry selection:focus {
+  background-color: #d4537e; background-image: none; color: #ffffff;
+  border-color: #d4537e; outline-color: #f4c0d1;
+}
+menubar > menuitem:hover { box-shadow: inset 0 -3px #f4c0d1; }
+.rubberband, rubberband, .view.rubberband { background-color: rgba(212,83,126,.3); border: 1px solid #d4537e; }

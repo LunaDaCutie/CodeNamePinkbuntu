@@ -1,0 +1,21 @@
+#!/bin/sh
+# Starts plume at login and gets it going again if it fails.
+log="$HOME/.plume.log"
+: >"$log"
+# Slow PCs can get here before the graphics driver has finished loading.
+udevadm settle --timeout=20 2>/dev/null
+tries=0
+while [ $tries -lt 8 ]; do
+	began=$(date +%s)
+	plume >>"$log" 2>&1
+	code=$?
+	[ $code -eq 0 ] && exit 0 # logged out
+	echo "plume-session: plume ended with code $code" >>"$log"
+	# 3: the GPU could not show a picture, so draw on the CPU instead
+	[ $code -eq 3 ] && export WLR_RENDERER=pixman
+	[ $(($(date +%s) - began)) -gt 30 ] && tries=0
+	tries=$((tries + 1))
+	sleep 1
+done
+echo "Plume could not start. Details are in $log"
+exit 1

@@ -1,0 +1,8 @@
+# Loaded by plume-shell. Personal settings load first and stay untouched.
+[ -f /etc/bash.bashrc ] && . /etc/bash.bashrc
+[ -f ~/.bashrc ] && . ~/.bashrc
+
+PS1='\[\e[1;38;5;205m\]\u@\h\[\e[0;38;5;218m\]:\[\e[1;38;5;212m\]\w\[\e[0;38;5;205m\]\$\[\e[0m\] '
+export LS_COLORS="di=1;38;5;205:ln=38;5;183:ex=1;38;5;218:or=1;31:mi=1;31:su=30;43:sg=30;43:tw=30;45:ow=1;38;5;205:pi=38;5;222:so=38;5;222:bd=38;5;222:cd=38;5;222:*.tar=38;5;175:*.gz=38;5;175:*.xz=38;5;175:*.zip=38;5;175:*.deb=38;5;175:*.png=38;5;225:*.jpg=38;5;225:*.svg=38;5;225:*.mp3=38;5;189:*.mp4=38;5;189"
+alias ls='ls --color=auto'
+alias neofetch=fastfetch

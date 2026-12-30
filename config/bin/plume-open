@@ -1,0 +1,4 @@
+#!/bin/sh
+# Opens a folder from the Places menu.
+command -v thunar >/dev/null && exec thunar "$1"
+exec xdg-open "$1"
