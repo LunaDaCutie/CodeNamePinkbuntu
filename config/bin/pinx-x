@@ -2,6 +2,7 @@
 # Runs inside the X server. If pinx crashes, programs stay open and it
 # starts again; logging out ends the session.
 : >"$HOME/.pinx-started" # tells pinx-session that the X server works
+pinx-welcome &
 n=0
 until pinx; do
 	n=$((n + 1))

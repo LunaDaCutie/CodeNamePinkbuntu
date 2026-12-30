@@ -11,7 +11,7 @@ if [ "$(cat "$HOME/.config/pinx/mode" 2>/dev/null)" = wayland ]; then
 		export LD_LIBRARY_PATH=/usr/local/lib/pinx
 	fi
 	for try in 1 2 3; do
-		pinx-wayland >>"$log" 2>&1
+		pinx-wayland -s pinx-welcome >>"$log" 2>&1
 		code=$?
 		[ $code -eq 0 ] && exit 0 # logged out
 		echo "pinx-session: Wayland mode ended with code $code" >>"$log"

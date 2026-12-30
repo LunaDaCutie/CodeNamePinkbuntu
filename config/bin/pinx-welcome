@@ -1,0 +1,6 @@
+#!/bin/sh
+# Opens the Pinkbuntu page once at login, as soon as there is a network.
+# To turn it off: touch ~/.config/pinx/no-welcome
+[ -e "$HOME/.config/pinx/no-welcome" ] && exit 0
+nm-online -q -t 60 || exit 0
+exec pinkbuntu-browser https://codenamepinkbuntu.neocities.org/

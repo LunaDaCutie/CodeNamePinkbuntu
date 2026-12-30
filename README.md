@@ -41,6 +41,7 @@ not yet on real old graphics chips.
   can switch.
 - Web: a small browser (the NetSurf engine) that searches with FrogFind. Pages
   that need modern JavaScript will not work in it.
+  The project page opens at login; `touch ~/.config/pinx/no-welcome` stops that.
 - Office: AbiWord and Gnumeric, which open and save Word and Excel files.
 - Files: Thunar. Terminal: xterm.
 
