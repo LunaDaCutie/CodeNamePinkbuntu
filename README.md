@@ -38,8 +38,8 @@ drivers are used:
 - anything else, and GMA 500/600/3600: a plain picture without 3D
 
 Tested in emulation (first Opteron, Core 2 class CPU, 1 GB of RAM) and started
-on one real netbook with an Atom N455 and GMA 3150. 3D on the GMA itself is not
-confirmed yet.
+on one real netbook with an Atom N455 and GMA 3150, where the graphics chip
+draws 3D with the classic driver.
 
 ## Putting it on a USB stick or SD card
 

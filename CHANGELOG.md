@@ -16,8 +16,8 @@ Newest first. Everything so far is a test version.
 - System > 3D Driver, on PCs with old Intel graphics (GMA 900 to 3150). Today's
   Mesa does not reach the chip on a real GMA 3150 netbook and draws with the
   CPU. The classic OpenGL 1.4 driver from Mesa Amber now comes along, and is
-  picked by itself when the new one cannot use the chip. It has not been tried
-  on a real GMA yet.
+  picked by itself when the new one cannot use the chip. It works on a real
+  GMA 3150.
 - PinxTerm has a scroll bar. Shift+Up and Shift+Down move one line.
 
 **Better**
