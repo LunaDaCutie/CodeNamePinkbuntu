@@ -6,6 +6,8 @@ R="$1"; S="$R/usr/share"
 mkdir -p "$S/pinx" "$S/xsessions" "$S/icons/Pinx" "$S/themes/Pinx/gtk-3.0" \
 	"$S/glib-2.0/schemas" "$R/usr/local/bin" "$R/etc/xdg" "$R/etc/gtk-3.0" "$R/etc/X11"
 cp -r --no-preserve=mode config/etc/. "$R/etc/"
+mkdir -p "$R/etc/keyd"
+ln -sf /run/pinx-chromebook.conf "$R/etc/keyd/chromebook.conf"
 chmod 755 "$R/etc/initramfs-tools/hooks/pinkbuntu"
 install -m755 "$HOME/.local/share/customubuntu/build/pinx" \
 	"$HOME/.local/share/customubuntu/build/pinx-wayland" \

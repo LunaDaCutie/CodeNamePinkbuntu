@@ -1138,6 +1138,9 @@ static const struct { unsigned mod; KeySym sym; } keys[] = {
 	{ ALT, XK_Tab }, { ALT | ShiftMask, XK_Tab }, { ALT, XK_F1 },
 	{ ALT, XK_F4 }, { ALT, XK_F10 }, { 0, XF86XK_AudioRaiseVolume },
 	{ 0, XF86XK_AudioLowerVolume }, { 0, XF86XK_AudioMute },
+	{ 0, XF86XK_MonBrightnessUp }, { 0, XF86XK_MonBrightnessDown },
+	{ 0, XF86XK_KbdBrightnessUp }, { 0, XF86XK_KbdBrightnessDown },
+	{ 0, XF86XK_KbdLightOnOff },
 };
 
 static void grab_keys(void) {
@@ -1211,6 +1214,15 @@ static void on_key(XKeyEvent *e) {
 		spawn(sym == XF86XK_AudioMute ? "pinx-volume mute" :
 			sym == XF86XK_AudioRaiseVolume ? "pinx-volume up" :
 			"pinx-volume down", false);
+		return;
+	}
+	const char *light = sym == XF86XK_MonBrightnessUp ? "pinx-brightness up" :
+		sym == XF86XK_MonBrightnessDown ? "pinx-brightness down" :
+		sym == XF86XK_KbdBrightnessUp ? "pinx-brightness keys-up" :
+		sym == XF86XK_KbdBrightnessDown ? "pinx-brightness keys-down" :
+		sym == XF86XK_KbdLightOnOff ? "pinx-brightness keys-toggle" : NULL;
+	if (light) {
+		spawn(light, false);
 		return;
 	}
 	if (S.menu_open >= 0) {

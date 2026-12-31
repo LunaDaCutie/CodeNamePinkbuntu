@@ -1,0 +1,108 @@
+#!/bin/sh
+# Chromebook keyboards: no F keys, Delete, Home or End, and Search where Caps
+# Lock is. On a Chromebook this writes the key map for keyd; on other PCs it
+# ends with 1 and keyd does not start (config/etc/systemd/system/keyd.service.d).
+#   pinx-chromebook           what keyd.service runs
+#   pinx-chromebook check     say whether this PC counts as a Chromebook
+#   pinx-chromebook on|off|auto   choose by hand (as root)
+DMI="${DMI:-/sys/class/dmi/id}"; ACPI="${ACPI:-/sys/bus/acpi/devices}"
+SERIO="${SERIO:-/sys/bus/serio/devices}"
+CHOICE="${CHOICE:-/etc/pinx-chromebook}"; OUT="${OUT:-/run/pinx-chromebook.conf}"
+
+chromebook() {
+	case "$(cat "$CHOICE" 2>/dev/null)" in
+	on) return 0 ;;
+	off) return 1 ;;
+	esac
+	case "$(cat "$DMI/product_name" 2>/dev/null)" in
+	[Ss]arien* | [Aa]rcada*) return 1 ;; # Dell's, with a layout of their own
+	esac
+	# Other laptops use coreboot or Google's keyboard chip too, but not both.
+	case "$(cat "$DMI/bios_vendor" 2>/dev/null)" in
+	coreboot*) ;;
+	*) return 1 ;;
+	esac
+	case "$(cat "$DMI/sys_vendor" 2>/dev/null)" in
+	[Gg][Oo][Oo][Gg][Ll][Ee]*) return 0 ;;
+	esac
+	for d in "$ACPI"/GOOG* "$ACPI"/GGL*; do
+		[ ! -e "$d" ] || return 0
+	done
+	return 1
+}
+
+# The top row from left to right, in keyd's names. Models since about 2019 say
+# what theirs is; the codes are in coreboot's acpigen_ps2_keybd.c.
+row() {
+	for c in $(cat "$SERIO"/serio*/function_row_physmap 2>/dev/null); do
+		case "$c" in
+		EA) echo back ;; E9) echo forward ;; E7) echo refresh ;;
+		91) echo zoom ;; 92) echo scale ;; 93) echo sysrq ;;
+		94) echo brightnessdown ;; 95) echo brightnessup ;;
+		97) echo kbdillumdown ;; 98) echo kbdillumup ;; 9E) echo kbdillumtoggle ;;
+		90) echo previoussong ;; 99) echo nextsong ;; 9A) echo playpause ;;
+		9B) echo micmute ;; A0) echo mute ;; AE) echo volumedown ;;
+		B0) echo volumeup ;; AA) echo homepage ;;
+		*) echo - ;; # keeps its place, so the F numbers stay right
+		esac
+	done
+}
+
+keymap() {
+	keys="$(row)"
+	[ -n "$keys" ] || case "$(cat "$DMI/product_name" 2>/dev/null)" in
+	[Ee]ve* | [Aa]tlas* | [Nn]octurne*) # Google's own, with a play key
+		keys="back refresh zoom scale brightnessdown brightnessup playpause mute volumedown volumeup" ;;
+	*) keys="back forward refresh zoom scale brightnessdown brightnessup mute volumedown volumeup" ;;
+	esac
+	# The built-in keyboard, and the ones that clip on to Google's tablets.
+	# Any other keyboard you plug in stays as it is.
+	echo '[ids]'
+	for id in 0000:0000 0001:0001 18d1:502b 18d1:5030 18d1:503c 18d1:503d \
+		18d1:5044 18d1:504c 18d1:5050 18d1:5052 18d1:5057 18d1:505b 18d1:5061; do
+		echo "k:$id"
+	done
+	# What is printed on the key by itself; an F key together with Search,
+	# Ctrl or Alt. Older models send F codes, newer ones the printed key.
+	for layer in main:. meta:f control:C-f alt:A-f control+alt:C-A-f; do
+		printf '\n[%s]\n' "${layer%%:*}"
+		n=0
+		for k in $keys; do
+			n=$((n + 1))
+			case "$layer:$k" in
+			main:.:-) continue ;;
+			main:.:zoom) to=f11 ;;
+			main:.:scale) to=A-tab ;; # "all windows": the last one used
+			main:.:*) to=$k ;;
+			alt:*:brightnessdown) to=kbdillumdown ;; # as in ChromeOS
+			alt:*:brightnessup) to=kbdillumup ;;
+			*) to=${layer#*:}$n ;;
+			esac
+			echo "f$n = $to"
+			[ "$k" = - ] || echo "$k = $to"
+		done
+		case "$layer" in
+		meta:*) printf '%s\n' 'backspace = delete' 'left = home' 'right = end' \
+			'up = pageup' 'down = pagedown' '. = insert' ;;
+		alt:*) echo 'leftmeta = capslock' ;;
+		esac
+	done
+}
+
+case "$1" in
+'')
+	rm -f "$OUT"
+	if chromebook; then
+		keymap >"$OUT"
+	else
+		# keyd still starts for a key map of your own in /etc/keyd.
+		for f in /etc/keyd/*.conf; do
+			[ ! -f "$f" ] || exit 0
+		done
+		exit 1
+	fi ;;
+check) if chromebook; then echo yes; else echo no; fi ;;
+on | off | auto)
+	echo "$1" >"$CHOICE" && systemctl restart keyd ;;
+*) echo "usage: pinx-chromebook [check|on|off|auto]"; exit 1 ;;
+esac

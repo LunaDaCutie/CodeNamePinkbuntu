@@ -1,0 +1,4 @@
+# So the touchpad still pauses while you type on a Chromebook.
+[keyd virtual keyboard]
+MatchName=keyd virtual keyboard
+AttrKeyboardIntegration=internal

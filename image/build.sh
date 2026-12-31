@@ -29,6 +29,8 @@ PKGS="$PKGS netsurf-gtk"
 PKGS="$PKGS firefox-esr"
 # USB Wi-Fi sticks the stock set misses; some first show up as a CD drive.
 PKGS="$PKGS firmware-carl9170 usb-modeswitch"
+# Chromebook keyboards; config/bin/pinx-chromebook starts it only there.
+PKGS="$PKGS keyd"
 # Documents and spreadsheets; opens and saves Word and Excel files.
 PKGS="$PKGS abiword gnumeric"
 # Graphics benchmark: glmark2 needs OpenGL 2.0, which even GMA 900-3150 get;

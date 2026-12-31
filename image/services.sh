@@ -8,6 +8,7 @@ systemctl disable systemd-networkd.service systemd-networkd.socket \
 	systemd-networkd-wait-online.service NetworkManager-wait-online.service
 systemctl enable NetworkManager systemd-resolved systemd-timesyncd pinx-power \
 	pinkbuntu-newuser pinkbuntu-grow
+[ ! -e /usr/lib/systemd/system/keyd.service ] || systemctl enable keyd
 # Printing starts with the first print job or a visit to localhost:631.
 systemctl disable cups.service cups.path avahi-daemon.service
 systemctl enable cups.socket avahi-daemon.socket

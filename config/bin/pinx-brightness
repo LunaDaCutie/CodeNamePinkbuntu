@@ -1,0 +1,34 @@
+#!/bin/sh
+# pinx-brightness up|down|keys-up|keys-down|keys-toggle
+# The brightness of the screen, or of the light under the keys. systemd-logind
+# does the change, so it needs no password. The screen never goes fully dark.
+SYS="${SYS:-/sys/class}"
+dev=
+case "$1" in
+up | down)
+	sub=backlight
+	for t in firmware platform raw; do # the most fitting one, if several
+		for d in "$SYS"/backlight/*; do
+			[ -n "$dev" ] || [ "$(cat "$d/type" 2>/dev/null)" != $t ] || dev="$d"
+		done
+	done ;;
+keys-up | keys-down | keys-toggle)
+	sub=leds
+	for d in "$SYS"/leds/*kbd_backlight; do
+		[ -n "$dev" ] || [ ! -e "$d/brightness" ] || dev="$d"
+	done ;;
+*) echo "usage: pinx-brightness up|down|keys-up|keys-down|keys-toggle"; exit 1 ;;
+esac
+[ -n "$dev" ] || exit 0
+max=$(cat "$dev/max_brightness") now=$(cat "$dev/brightness") low=0
+step=$(((max + 9) / 10))
+[ $sub = leds ] || low=$(((max + 99) / 100))
+case "$1" in
+*up) new=$((now + step)) ;;
+*down) new=$((now - step)) ;;
+*) new=$((now > 0 ? 0 : (max + 1) / 2)) ;;
+esac
+[ $new -ge $low ] || new=$low
+[ $new -le $max ] || new=$max
+exec busctl call org.freedesktop.login1 /org/freedesktop/login1/session/auto \
+	org.freedesktop.login1.Session SetBrightness ssu $sub "${dev##*/}" $new

@@ -1603,6 +1603,15 @@ static bool binding(uint32_t mods, xkb_keysym_t sym) {
 			"pinx-volume down", false);
 		return true;
 	}
+	const char *light = sym == XKB_KEY_XF86MonBrightnessUp ? "pinx-brightness up" :
+		sym == XKB_KEY_XF86MonBrightnessDown ? "pinx-brightness down" :
+		sym == XKB_KEY_XF86KbdBrightnessUp ? "pinx-brightness keys-up" :
+		sym == XKB_KEY_XF86KbdBrightnessDown ? "pinx-brightness keys-down" :
+		sym == XKB_KEY_XF86KbdLightOnOff ? "pinx-brightness keys-toggle" : NULL;
+	if (light) {
+		spawn(light, false);
+		return true;
+	}
 	if (ctrl && alt) {
 		switch (sym) {
 		case XKB_KEY_t:

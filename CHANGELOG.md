@@ -19,6 +19,12 @@ Newest first. Everything so far is a test version.
   picked by itself when the new one cannot use the chip. It works on a real
   GMA 3150.
 - PinxTerm has a scroll bar. Shift+Up and Shift+Down move one line.
+- Chromebook keyboards: the top row does what is printed on it, and Search
+  gives the missing keys (F1 to F10, Delete, Home, End, Page Up, Page Down).
+  It turns itself on when it sees a Chromebook and costs other PCs no RAM. Not
+  yet tried on a real one.
+- The keyboard's brightness keys change the screen and the light under the
+  keys.
 
 **Better**
 

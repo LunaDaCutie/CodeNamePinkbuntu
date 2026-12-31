@@ -82,6 +82,12 @@ ready-made image has NoirGuard added this way.
   firmware. Some Broadcom Wi-Fi cards need closed firmware; the network menu
   then offers to fetch it over a cable.
 - Sound: PipeWire. The panel's speaker icon and the volume keys set the volume.
+- Chromebook keyboards: the top row does what is printed on it. Search with a
+  top key gives F1 to F10, Search+Backspace is Delete, Search with an arrow is
+  Home, End, Page Up or Page Down, and Alt+Search is Caps Lock. It turns itself
+  on when it sees a Chromebook; `sudo pinx-chromebook on` or `off` decides by
+  hand. The Chromebook has to be able to start other systems first, which
+  usually means replacing its firmware. Only tried in an emulated PC so far.
 - Power: System > Power Mode has saver, balanced and performance, on PCs that
   can switch.
 - Web: a small browser (the NetSurf engine) that searches with FrogFind. Pages
