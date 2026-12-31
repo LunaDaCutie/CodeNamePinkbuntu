@@ -28,6 +28,7 @@ pc coreboot GOOGLE Peppy; is yes "old Chromebook"; map "f1 = back" "f10 = volume
 pc coreboot Google Eve; is yes Pixelbook; map "f7 = playpause"
 pc coreboot Acer Kasumi GOOG0004:00 "EA E7 91 92 93 94 95 A0 AE B0"; is yes "new Chromebook"; map "back = f1" "f5 = sysrq" "volumeup = f10"
 pc coreboot Google X "" "EA E7 96 92"; is yes "unknown top key"; map "scale = f4"
+pc coreboot HP Barla; echo MrChromebox-2512.0 >"$DMI/bios_version"; is yes "MrChromebox, other maker"; map "f1 = back"
 pc coreboot System76 "Lemur Pro"; is no "System76 laptop"
 pc "INSYDE Corp." Framework "Laptop 13" GOOG0004:00; is no "Framework laptop"
 pc Google Google "Google Compute Engine"; is no "Google's cloud"

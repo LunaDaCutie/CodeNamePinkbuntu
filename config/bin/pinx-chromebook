@@ -17,6 +17,10 @@ chromebook() {
 	case "$(cat "$DMI/product_name" 2>/dev/null)" in
 	[Ss]arien* | [Aa]rcada*) return 1 ;; # Dell's, with a layout of their own
 	esac
+	# MrChromebox's firmware, which most Chromebooks need to start this at all.
+	case "$(cat "$DMI/bios_version" 2>/dev/null)" in
+	*MrChromebox*) return 0 ;;
+	esac
 	# Other laptops use coreboot or Google's keyboard chip too, but not both.
 	case "$(cat "$DMI/bios_vendor" 2>/dev/null)" in
 	coreboot*) ;;
