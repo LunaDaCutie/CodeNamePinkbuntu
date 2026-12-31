@@ -16,6 +16,7 @@ Work in progress. The desktop is called Pinx.
 ![The desktop on 1 GB of RAM at 1024x600](screenshot-vm.png)
 ![Files and the Applications menu](screenshot-folders.png)
 ![The first start asks for a name, a password and a city](screenshot-setup.png)
+![Install to Disk lists the disks to choose from](screenshot-install.png)
 
 - `src/` the window manager and panels, `pinx` (X11) and `pinx-wayland`
 - `config/` shell, browsers, fetch and GTK theme
@@ -30,25 +31,33 @@ Any 64-bit PC is meant to work, back to the first ones from 2003. Only open
 drivers are used:
 
 - Intel GMA 900, 950, 3100, 3150: Intel's own old X driver
+  (3D through today's Mesa or the classic Mesa Amber driver, OpenGL 1.4;
+  System > 3D Driver or `pinx-gpu` switches)
 - newer Intel, ATI/AMD Radeon and NVIDIA: the kernel's drivers
 - ATI Rage 128, Matrox, VIA: their old X drivers
 - anything else, and GMA 500/600/3600: a plain picture without 3D
 
-Tested so far only in emulation (first Opteron, Core 2 class CPU, 1 GB of RAM),
-not yet on real old graphics chips.
+Tested in emulation (first Opteron, Core 2 class CPU, 1 GB of RAM) and started
+on one real netbook with an Atom N455 and GMA 3150. 3D on the GMA itself is not
+confirmed yet.
 
 ## Putting it on a USB stick or SD card
 
 Download the image from the
 [releases page](https://github.com/LunaDaCutie/CodeNamePinkbuntu/releases).
 
-There is no installer. The image becomes the whole system disk: write it to a
+No installer is needed. The image becomes the whole system disk: write it to a
 stick or card of 4 GB or more, start the PC from it, and it grows to fill all
 the space on the first start. This erases what was on the stick or card. The
 first start also makes a 500 MB swap file on it, if there is room.
 
 - Rufus: pick the `.img` file, and "DD Image" if it asks
 - balenaEtcher, Popsicle (System76): pick the `.img` file and flash
+
+To also have it on a disk inside the PC, start from the stick and open System
+Tools > Install to Disk. Pick the disk and give your password. **It erases that
+whole disk**, Windows included. It copies the system as it is, with your user
+and files. The stick stays as it was and still starts by itself.
 
 It starts on BIOS or CSM and on UEFI. If the download ends in `.xz`,
 balenaEtcher takes it as it is; for the others unpack it first (7-Zip).
@@ -72,6 +81,7 @@ ready-made image has NoirGuard added this way.
 - Wi-Fi and Ethernet drivers: Ubuntu's stock kernel with all its modules and
   firmware. Some Broadcom Wi-Fi cards need closed firmware; the network menu
   then offers to fetch it over a cable.
+- Sound: PipeWire. The panel's speaker icon and the volume keys set the volume.
 - Power: System > Power Mode has saver, balanced and performance, on PCs that
   can switch.
 - Web: a small browser (the NetSurf engine) that searches with FrogFind. Pages

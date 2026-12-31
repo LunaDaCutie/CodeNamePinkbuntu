@@ -3,4 +3,4 @@ Copyright (c) 2026 LunaDaCutie
 
 Please note: Pinkbuntu is a personal project. I make it for myself, and it is not intended for public use. It comes as is, with no warranty and no promise of support. If you use it anyway, you do so at your own risk: I am not responsible for lost data, broken computers or any other damage.
 
-This covers only the files made for Pinkbuntu. Ubuntu's packages and the other programs in the image keep their own licenses, found in /usr/share/doc on the system.
+This covers only the files made for Pinkbuntu. Ubuntu's packages and the other programs in the image keep their own licenses, found in /usr/share/doc on the system. The old Intel 3D driver is Mesa Amber, under the MIT license; its text is in /usr/local/lib/pinx/amber/LICENSE.

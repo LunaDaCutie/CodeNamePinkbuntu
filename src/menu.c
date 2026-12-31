@@ -253,6 +253,31 @@ static struct menu *build_system(bool no_power) {
 		}
 	}
 	add(m, "Power Mode", ACT_NONE, NULL)->sub = p;
+	if (getenv("PINX_OLDGMA")) { /* pinx-x: there is a choice of drivers */
+		static const char *gpus[][2] = {
+			{ "Automatic", "pinx-gpu auto" },
+			{ "New Driver", "pinx-gpu new" },
+			{ "Old Driver (OpenGL 1.4)", "pinx-gpu old" },
+			{ "No Graphics Chip", "pinx-gpu cpu" },
+		};
+		char now[16] = "auto", path[PATH_MAX], label[64];
+		const char *home = getenv("HOME");
+		snprintf(path, sizeof(path), "%s/.config/pinx/gpu", home ? home : "");
+		FILE *f = fopen(path, "r");
+		if (f) {
+			if (fscanf(f, "%15s", now) != 1) {
+				strcpy(now, "auto");
+			}
+			fclose(f);
+		}
+		struct menu *g = new_menu();
+		for (int i = 0; i < 4; i++) { /* it counts from the next login */
+			snprintf(label, sizeof(label), "%s%s", gpus[i][0],
+				strcmp(now, gpus[i][1] + 9) ? "" : "  \u2713");
+			add(g, label, ACT_LOGOUT, gpus[i][1]);
+		}
+		add(m, "3D Driver (logs out)", ACT_NONE, NULL)->sub = g;
+	}
 	/* Under WSL, these would stop the machine we are developing on. */
 	if (!no_power) {
 		struct menu *s = new_menu();
@@ -397,6 +422,43 @@ static struct menu *build_network(void) {
 	return m;
 }
 
+int volume_now(bool *mute) {
+	char path[PATH_MAX], word[16] = "", more[16] = "";
+	const char *dir = getenv("XDG_RUNTIME_DIR");
+	snprintf(path, sizeof(path), "%s/pinx-volume", dir ? dir : "/tmp");
+	FILE *f = fopen(path, "r");
+	*mute = false;
+	if (!f) {
+		return VOL_UNKNOWN;
+	}
+	int n = fscanf(f, "%15s %15s", word, more);
+	fclose(f);
+	*mute = n == 2 && !strcmp(more, "mute");
+	return n < 1 ? VOL_UNKNOWN : !strcmp(word, "none") ? VOL_NONE : atoi(word);
+}
+
+static struct menu *build_volume(void) {
+	struct menu *m = new_menu();
+	bool mute;
+	int now = volume_now(&mute);
+	char label[64], cmd[32];
+	if (now == VOL_NONE) {
+		add(m, "No sound device found", ACT_NONE, NULL);
+	} else if (now >= 0) {
+		snprintf(label, sizeof(label), "Volume: %d%%%s", now,
+			mute ? " (muted)" : "");
+		add(m, label, ACT_NONE, NULL);
+	}
+	add(m, mute ? "Sound On" : "Mute", ACT_SPAWN, "pinx-volume mute");
+	for (int v = 100; v > 0; v -= 20) {
+		snprintf(label, sizeof(label), "%d%%", v);
+		snprintf(cmd, sizeof(cmd), "pinx-volume %d", v);
+		add(m, label, ACT_SPAWN, cmd);
+	}
+	add(m, "Mixer", ACT_SPAWN_TERM, "alsamixer");
+	return m;
+}
+
 struct menu *menu_build(int which, bool no_power) {
 	switch (which) {
 	case MENU_APPS:
@@ -405,6 +467,8 @@ struct menu *menu_build(int which, bool no_power) {
 		return build_places();
 	case MENU_NET:
 		return build_network();
+	case MENU_VOL:
+		return build_volume();
 	default:
 		return build_system(no_power);
 	}

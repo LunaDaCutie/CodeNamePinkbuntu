@@ -2,6 +2,29 @@
 
 Newest first. Everything so far is a test version.
 
+## 0.5: install to disk, sound, old Intel 3D (31 December 2026)
+
+**New**
+
+- System Tools > Install to Disk copies the running system to a disk inside
+  the PC, with your user and files. It lists the disks by name and size, you
+  pick one, and it asks for your password before it erases anything. It uses
+  the whole disk, so it cannot sit next to Windows. The stick is not changed
+  and still works by itself.
+- Volume: a speaker icon in the panel with a menu, the mouse wheel on it, and
+  the keyboard's volume and mute keys.
+- System > 3D Driver, on PCs with old Intel graphics (GMA 900 to 3150). Today's
+  Mesa does not reach the chip on a real GMA 3150 netbook and draws with the
+  CPU. The classic OpenGL 1.4 driver from Mesa Amber now comes along, and is
+  picked by itself when the new one cannot use the chip. It has not been tried
+  on a real GMA yet.
+- PinxTerm has a scroll bar. Shift+Up and Shift+Down move one line.
+
+**Better**
+
+- Starts sooner from slow sticks: what is read before the system runs is half
+  the size.
+
 ## 0.4: square and flat (30 December 2026)
 
 **New**

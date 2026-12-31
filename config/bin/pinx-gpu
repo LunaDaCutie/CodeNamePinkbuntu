@@ -1,0 +1,41 @@
+#!/bin/sh
+# Which OpenGL driver 3D programs get on old Intel graphics (GMA 3150 and older).
+# pinx-gpu                      say what is chosen and what draws now
+# pinx-gpu auto|new|old|cpu     choose; counts from the next login
+#   new: today's Mesa      old: Mesa Amber, the classic OpenGL 1.4 driver
+#   cpu: no graphics chip  auto: the first of new and old that uses the chip
+# pinx-gpu env                  for pinx-session: the settings, as shell code
+conf="${XDG_CONFIG_HOME:-$HOME/.config}/pinx"
+own=/usr/local/lib/pinx/amber
+old="export __GLX_VENDOR_LIBRARY_NAME=amber LIBGL_DRIVERS_PATH=$own/dri LD_LIBRARY_PATH=$own\${LD_LIBRARY_PATH:+:\$LD_LIBRARY_PATH}"
+mode="$(cat "$conf/gpu" 2>/dev/null)"
+chip() { # does this driver use the graphics chip?
+	r="$( (eval "$1"; timeout 20 glxinfo -B 2>&1) | sed -n 's/^OpenGL renderer string: //p')"
+	echo "pinx-gpu: ${2}: ${r:-does not work}" >&2
+	case "$r" in "" | *llvmpipe* | *softpipe* | *[Ss]oftware*) return 1 ;; esac
+}
+case "$1" in
+auto | new | old | cpu)
+	mkdir -p "$conf"
+	echo "$1" >"$conf/gpu"
+	rm -f "$conf/gpu-found"
+	echo "Chosen: $1. Log out and in again to use it." ;;
+env)
+	case "${mode:-auto}" in
+	old) echo "$old" ;;
+	cpu) echo 'export LIBGL_ALWAYS_SOFTWARE=1' ;;
+	auto) # try once, and again after either driver changed
+		key="$(stat -c %Y /usr/lib/x86_64-linux-gnu/libGLX_mesa.so.0 "$own/dri/i915_dri.so" 2>/dev/null | tr '\n' ' ')$(uname -r)"
+		if [ "$(sed -n 1p "$conf/gpu-found" 2>/dev/null)" != "$key" ]; then
+			found=new
+			chip : new || { chip "$old" old && found=old; }
+			mkdir -p "$conf"
+			printf '%s\n%s\n' "$key" "$found" >"$conf/gpu-found"
+		fi
+		[ "$(sed -n 2p "$conf/gpu-found")" != old ] || echo "$old" ;;
+	esac ;;
+"")
+	echo "Chosen: ${mode:-auto}"
+	glxinfo -B 2>&1 | sed -n 's/^OpenGL \(renderer\|version\) string/\1/p' ;;
+*) echo "usage: pinx-gpu [auto|new|old|cpu]"; exit 1 ;;
+esac

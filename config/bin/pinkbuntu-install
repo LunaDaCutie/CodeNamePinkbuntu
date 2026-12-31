@@ -1,0 +1,171 @@
+#!/bin/bash
+# Copies the running system to another disk, which then starts by itself. The
+# stick or card it runs from is only read and keeps working as it is.
+#   pinkbuntu-install list         disks to choose from: name<TAB>size<TAB>text
+#   pinkbuntu-install NAME SIZE    erase that disk and copy (root). SIZE, in
+#                                  bytes, guards against a disk that was swapped
+# Prints "P percent text" as it goes, then "OK", or "E why".
+export LC_ALL=C.UTF-8 PATH=/usr/sbin:/usr/bin:/sbin:/bin
+fail() { echo "E $*"; exit 1; }
+own="$(lsblk -nrspo NAME,TYPE "$(findmnt -nvo SOURCE /)" | awk '$2 == "disk" { print $1 }')"
+[ -n "$own" ] || fail "Could not tell which disk the system is on."
+own="$(basename "$own")"
+need=$(($(df -B1 --output=used / | tail -1) * 11 / 10 + 700000000))
+
+disks() {
+	lsblk -dnbro NAME,TYPE,SIZE,RO | while read -r name type size ro; do
+		[ "$type" = disk ] && [ "$ro" = 0 ] && [ "$name" != "$own" ] || continue
+		case "$name" in zram* | ram* | fd* | nbd* | mmcblk*boot* | mmcblk*rpmb) continue ;; esac
+		[ "$size" -ge 1000000000 ] || continue
+		echo "$name $size"
+	done
+}
+
+if [ "$1" = list ]; then
+	disks | while read -r name size; do
+		d="/dev/$name"
+		model="$(lsblk -dno MODEL "$d" | sed 's/[[:space:]]\+/ /g; s/^ //; s/ $//' | tr -d '\000-\037\177')"
+		how="$(lsblk -dno TRAN "$d" | tr -d ' ')"
+		case "$name/$how" in
+		*/usb) how="USB" ;;
+		nvme*) how="NVMe SSD" ;;
+		mmcblk*) how="card or eMMC" ;;
+		*) [ "$(cat "/sys/block/$name/queue/rotational")" = 0 ] && how="SSD" || how="hard disk" ;;
+		esac
+		# What people would lose, by the names they know.
+		has="$(lsblk -nro FSTYPE,LABEL "$d" | awk '
+			$1 == "ntfs" { w = 1 } $1 ~ /^(ext[234]|btrfs|xfs|f2fs)$/ { l = 1 }
+			$1 != "" { n++ }
+			END { print w ? "has Windows files" : l ? "has Linux files" : n ? "has files" : "looks empty" }')"
+		[ "$size" -ge "$need" ] || has="too small"
+		printf '%s\t%s\t%s %s, %s, %s\n' "$name" "$size" \
+			"$(numfmt --to=si --round=nearest --format=%.0f "$size" | sed 's/\([0-9]\)\([A-Z]\)/\1 \2B/')" \
+			"${model:-disk}" "$how" "$has"
+	done
+	exit 0
+fi
+
+[ $# = 2 ] || { echo "usage: pinkbuntu-install list | NAME SIZE"; exit 1; }
+[ "$(id -u)" = 0 ] || fail "This needs root."
+disks | grep -qxF -- "$1 $2" || fail "That disk is not there any more, or it changed."
+[ "$2" -ge "$need" ] || fail "That disk is too small."
+[ ! -e /var/lib/pinx/need-user ] || fail "Finish the first start before this."
+disk="/dev/$1"
+exec 9>/run/pinkbuntu-install.lock
+flock -n 9 || fail "It is already installing."
+case "$1" in *[0-9]) p="${disk}p" ;; *) p="$disk" ;; esac
+T=/run/pinkbuntu-install; log=/var/log/pinkbuntu-install.log
+exec 3>&1 >"$log" 2>&1 # only progress goes to the window
+say() { echo "P $*" >&3; }
+undo() {
+	cd /
+	for m in "$T"/to/{run,sys/firmware/efi/efivars,sys,proc,dev,}; do
+		mountpoint -q "$m" && { umount "$m" || umount -l "$m"; }
+	done
+	for m in "$T"/{esp,oldesp,from}; do mountpoint -q "$m" && umount "$m"; done
+}
+stop() { echo "E $*" >&3; undo; exit 1; }
+trap 'undo' EXIT
+trap 'stop "It was stopped. That disk is not usable now."' INT TERM HUP
+set -x
+
+# Things that opened by themselves, such as an old disk in the file manager.
+say 0 "Getting the disk ready"
+for part in $(lsblk -nrpo NAME "$disk"); do
+	swapoff "$part" 2>/dev/null
+	findmnt -nro TARGET -S "$part" | while read -r m; do umount "$(printf '%b' "$m")"; done
+	! findmnt -S "$part" >/dev/null || stop "That disk is in use. Close what is open from it."
+done
+[ "$(lsblk -nro TYPE "$disk" | grep -cvE '^(disk|part)$')" = 0 ] ||
+	stop "That disk is part of a RAID or encrypted set that is in use."
+wipefs -aq "$disk"
+
+# The oldest BIOSes know only MBR tables; those end at 2 TB.
+if [ -d /sys/firmware/efi ] || [ "$2" -gt 2199000000000 ]; then
+	printf 'label: gpt\nstart=2MiB, size=64MiB, type=U\nstart=66MiB, type=L\n' >"/run/pi.parts"
+	bios=yes
+else
+	printf 'label: dos\nstart=1MiB, size=64MiB, type=ef\nstart=65MiB, type=83, bootable\n' >"/run/pi.parts"
+	bios=
+fi
+sfdisk -q -W always "$disk" </run/pi.parts || stop "Could not divide the disk. It may be in use or broken."
+if [ -n "$bios" ]; then # room for the BIOS starter, in front
+	echo 'start=1MiB, size=1MiB, type=21686148-6449-6E6F-744E-656564454649' |
+		sfdisk -q --append "$disk" || stop "Could not divide the disk."
+fi
+rm -f /run/pi.parts
+udevadm settle --timeout=20
+[ -b "${p}2" ] || { partx -u "$disk"; udevadm settle --timeout=10; }
+[ -b "${p}1" ] && [ -b "${p}2" ] || stop "The new parts of the disk did not show up."
+mkfs.vfat -F 32 -n PINKDISK "${p}1" && mkfs.ext4 -q -F -L pinkbuntu "${p}2" ||
+	stop "Could not prepare the disk. It may be broken."
+udevadm settle --timeout=20
+
+mkdir -p "$T"/{from,to,esp,oldesp}
+mount --bind / "$T/from" # only the disk, without /proc and the like
+mount -o noatime "${p}2" "$T/to" && mount "${p}1" "$T/esp" || stop "Could not open the new disk."
+all=$(($(df -k --output=used "$T/from" | tail -1)))
+say 2 "Copying the system"
+(
+	set -o pipefail
+	# Exit code 1 of the first tar is only "a file changed while reading".
+	{ tar -C "$T/from" --xattrs --xattrs-include='*' --acls --one-file-system \
+		--exclude=./swapfile --exclude=./lost+found --exclude='./tmp/*' \
+		--exclude='./var/tmp/*' --exclude='./var/lib/systemd/random-seed' \
+		--exclude='./var/cache/apt/archives/*.deb' -cf - . || [ $? = 1 ]; } |
+		tar -C "$T/to" --xattrs --xattrs-include='*' --acls -xpf -
+) &
+copy=$!
+set +x
+while kill -0 $copy 2>/dev/null; do
+	sleep 1
+	done_=$(($(df -k --output=used "$T/to" | tail -1)))
+	n=$((2 + done_ * 86 / all))
+	say $((n > 88 ? 88 : n)) "Copying the system"
+done
+set -x
+wait $copy || stop "Copying failed. The disk may be full or broken."
+
+say 89 "Making it start by itself"
+uuid="$(blkid -s UUID -o value "${p}2")"; old="$(findmnt -nvo UUID /)"
+[ -n "$uuid" ] && [ -n "$old" ] || stop "The new disk has no name."
+sed -i "s/$old/$uuid/g" "$T/to/etc/fstab"
+grep -q "^UUID=$uuid / " "$T/to/etc/fstab" || stop "Could not set up the new disk."
+: >"$T/to/etc/machine-id" # its own, so a network can tell the two apart
+if grep -q '^/swapfile ' "$T/to/etc/fstab"; then
+	if fallocate -l 500M "$T/to/swapfile"; then
+		chmod 600 "$T/to/swapfile"; mkswap "$T/to/swapfile"
+	else
+		rm -f "$T/to/swapfile"
+	fi
+fi
+for d in dev proc sys run; do mount --bind "/$d" "$T/to/$d"; done
+if [ "$bios" != yes ] || [ -b "${p}3" ]; then
+	grub-install --target=i386-pc --boot-directory="$T/to/boot" "$disk" ||
+		stop "Could not install the starter."
+fi
+chroot "$T/to" update-grub || stop "Could not write the start menu."
+grep -q "root=UUID=$uuid" "$T/to/boot/grub/grub.cfg" &&
+	! grep -q "$old" "$T/to/boot/grub/grub.cfg" || stop "The start menu came out wrong."
+# UEFI: the same signed files the stick starts with.
+esp="$(lsblk -nrpo NAME,PARTTYPE "/dev/$own" | awk '$2 == "0xef" || $2 == "c12a7328-f81f-11d2-ba4b-00a0c93ec93b" { print $1; exit }')"
+mount -o ro "$esp" "$T/oldesp" && cp -r "$T/oldesp/EFI" "$T/esp/" || stop "Could not copy the UEFI starter."
+for f in "$T"/esp/EFI/{BOOT,ubuntu}/grub.cfg; do sed -i "s/$old/$uuid/g" "$f"; done
+grep -q "$uuid" "$T/esp/EFI/BOOT/grub.cfg" || stop "The UEFI starter came out wrong."
+if [ -d /sys/firmware/efi/efivars ]; then
+	# Some PCs only start what is on their own list. Failing here is fine.
+	mountpoint -q /sys/firmware/efi/efivars || mount -t efivarfs efivarfs /sys/firmware/efi/efivars
+	[ "$(cat /sys/firmware/efi/fw_platform_size)" = 32 ] && l=BOOTIA32.EFI || l=BOOTX64.EFI
+	efibootmgr | sed -n 's/^Boot\([0-9A-F]\{4\}\)\*\? Pinkbuntu\b.*/\1/p' |
+		while read -r n; do efibootmgr -q -b "$n" -B; done
+	efibootmgr -q -c -d "$disk" -p 1 -L Pinkbuntu -l "\\EFI\\BOOT\\$l"
+fi
+
+say 94 "Writing the last files"
+sync
+undo
+e2fsck -fp "${p}2"; [ $? -le 1 ] || stop "The copy has errors. The disk may be broken."
+sync
+trap - EXIT
+say 100 "Done"
+echo OK >&3

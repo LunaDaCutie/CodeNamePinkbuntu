@@ -35,6 +35,7 @@
 
 #define FONT "Ubuntu Sans Mono:size=11"
 #define PAD 6
+#define BAR 12 /* the scroll bar, at the right */
 #define HISTORY 2000
 #define FRAME_MS 33
 #define MAX_COLS 1000
@@ -55,6 +56,8 @@ static const uint32_t base[16] = {
 #define COL_FG 0xff8fc0
 #define COL_CURSOR 0xff4f9a
 #define COL_MARK 0xd4537e
+#define COL_TROUGH 0x1c0d14
+#define COL_THUMB 0x8c3558
 
 struct cell {
 	uint32_t ch, fg, bg;
@@ -112,6 +115,9 @@ static struct {
 	XIC ic;
 	bool focused, dirty, urgent;
 	int cx, cy; /* where the cursor was drawn */
+	int bar_y, bar_h; /* the scroll bar's handle, as drawn */
+	bool sliding;
+	int grip; /* where on the handle the mouse holds it */
 	const char *title;
 
 	/* marked text, in line numbers */
@@ -1061,7 +1067,30 @@ static void draw_row(int y) {
 	}
 }
 
+/* The handle shows which part of all lines is on the screen. */
+static void draw_bar(void) {
+	int h = 0, y = 0;
+	if (T.nhist && !T.alt) {
+		h = limit((int)((long)T.h * T.rows / (T.nhist + T.rows)), 24, T.h);
+		y = (int)((long)(T.h - h) * (T.nhist - T.view) / T.nhist);
+	}
+	if (h == T.bar_h && y == T.bar_y) {
+		return;
+	}
+	T.bar_h = h;
+	T.bar_y = y;
+	int x = T.w - BAR;
+	XSetForeground(T.d, T.gc, h ? COL_TROUGH : COL_BG);
+	XFillRectangle(T.d, T.pic, T.gc, x, 0, BAR, (unsigned)T.h);
+	if (h) {
+		XSetForeground(T.d, T.gc, T.sliding ? COL_CURSOR : COL_THUMB);
+		XFillRectangle(T.d, T.pic, T.gc, x + 1, y + 1, BAR - 2, (unsigned)h - 2);
+	}
+	XCopyArea(T.d, T.pic, T.win, T.gc, x, 0, BAR, (unsigned)T.h, x, 0);
+}
+
 static void render(void) {
+	draw_bar();
 	int oy = T.cy, ox = T.cx;
 	T.cy = T.cur.y + T.view;
 	T.cx = T.hidden || T.cy >= T.rows ? -1 : T.cur.x;
@@ -1113,6 +1142,7 @@ static void new_picture(void) {
 			DefaultColormap(T.d, T.scr)));
 	}
 	XClearWindow(T.d, T.win);
+	T.bar_h = -1;
 	all_dirty();
 }
 
@@ -1313,6 +1343,10 @@ static void on_key(XKeyEvent *e) {
 		look_back((k == XK_Page_Up ? 1 : -1) * (T.rows > 2 ? T.rows - 1 : 1));
 		return;
 	}
+	if (shift && !ctrl && !alt && (k == XK_Up || k == XK_Down) && !T.alt) {
+		look_back(k == XK_Up ? 1 : -1);
+		return;
+	}
 	int m = 1 + shift + 2 * alt + 4 * ctrl;
 	static const struct { KeySym k, pad; char f; } arrows[] = {
 		{ XK_Up, XK_KP_Up, 'A' }, { XK_Down, XK_KP_Down, 'B' },
@@ -1391,6 +1425,16 @@ static void report(int button, int x, int y, unsigned state, bool release) {
 
 static void on_press(XButtonEvent *e) {
 	int x, y;
+	if (e->button == Button1 && e->x >= T.w - BAR && T.bar_h > 0) {
+		if (e->y >= T.bar_y && e->y < T.bar_y + T.bar_h) {
+			T.sliding = T.dirty = true;
+			T.grip = e->y - T.bar_y;
+			T.bar_h = -1; /* draw it in its other color */
+		} else { /* beside the handle: a page that way */
+			look_back((e->y < T.bar_y ? 1 : -1) * limit(T.rows - 1, 1, MAX_ROWS));
+		}
+		return;
+	}
 	cell_at(e->x, e->y, &x, &y);
 	if (T.mouse && !(e->state & ShiftMask) && e->button <= 5) {
 		T.held = e->button <= 3 ? (int)e->button : 0;
@@ -1442,6 +1486,15 @@ static void on_motion(XMotionEvent *e) {
 		*e = next.xmotion;
 	}
 	int x, y;
+	if (T.sliding) {
+		draw_bar();
+		int room = T.h - T.bar_h;
+		if (room > 0 && T.bar_h > 0) {
+			int top = limit(e->y - T.grip, 0, room);
+			look_back((int)((long)(room - top) * T.nhist / room) - T.view);
+		}
+		return;
+	}
 	cell_at(e->x, e->y, &x, &y);
 	if (T.marking) {
 		if (e->y < 0) {
@@ -1468,6 +1521,12 @@ static void on_motion(XMotionEvent *e) {
 
 static void on_release(XButtonEvent *e) {
 	int x, y;
+	if (e->button == Button1 && T.sliding) {
+		T.sliding = false;
+		T.dirty = true;
+		T.bar_h = -1;
+		return;
+	}
 	cell_at(e->x, e->y, &x, &y);
 	if (e->button == Button1 && T.marking) {
 		T.marking = false;
@@ -1517,7 +1576,7 @@ static void on_event(XEvent *e) {
 		if (e->xconfigure.width != T.w || e->xconfigure.height != T.h) {
 			T.w = e->xconfigure.width;
 			T.h = e->xconfigure.height;
-			resize((T.w - 2 * PAD) / T.cw, (T.h - 2 * PAD) / T.ch);
+			resize((T.w - 2 * PAD - BAR) / T.cw, (T.h - 2 * PAD) / T.ch);
 			new_picture();
 			render();
 			XCopyArea(T.d, T.pic, T.win, T.gc, 0, 0, (unsigned)T.w,
@@ -1585,7 +1644,7 @@ static void open_window(void) {
 	T.cw = limit((g.xOff + 5) / 10, 1, 200);
 	T.ascent = T.fonts.main[0]->ascent;
 	T.ch = limit(T.ascent + T.fonts.main[0]->descent, 1, 200);
-	T.w = 100 * T.cw + 2 * PAD;
+	T.w = 100 * T.cw + 2 * PAD + BAR;
 	T.h = 28 * T.ch + 2 * PAD;
 
 	XSetWindowAttributes at = { .background_pixel = COL_BG,
@@ -1602,8 +1661,9 @@ static void open_window(void) {
 	s->flags = PResizeInc | PBaseSize | PMinSize;
 	s->width_inc = T.cw;
 	s->height_inc = T.ch;
-	s->base_width = s->base_height = 2 * PAD;
-	s->min_width = 20 * T.cw + 2 * PAD;
+	s->base_width = 2 * PAD + BAR;
+	s->base_height = 2 * PAD;
+	s->min_width = 20 * T.cw + 2 * PAD + BAR;
 	s->min_height = 4 * T.ch + 2 * PAD;
 	XWMHints wm = { .flags = InputHint, .input = True };
 	XClassHint c = { "pinxterm", "PinxTerm" };

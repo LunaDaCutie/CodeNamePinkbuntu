@@ -2,6 +2,11 @@
 # Runs inside the X server. If pinx crashes, programs stay open and it
 # starts again; logging out ends the session.
 : >"$HOME/.pinx-started" # tells pinx-session that the X server works
+# Old Intel graphics: the driver chosen with pinx-gpu, for every program.
+if pinx-oldgma; then
+	export PINX_OLDGMA=1
+	eval "$(pinx-gpu env)"
+fi
 pinx-welcome &
 n=0
 until pinx; do

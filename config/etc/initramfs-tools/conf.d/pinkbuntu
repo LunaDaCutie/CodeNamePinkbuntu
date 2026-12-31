@@ -1,0 +1,4 @@
+# Smaller start files: old PCs read them from USB 2.0 before anything else.
+COMPRESSLEVEL=9
+# CPU fixes for everything but recent Xeon servers, whose fixes are the biggest.
+IUCODE_TOOL_EXTRA_OPTIONS="-s !0x606a6 -s !0x606c1 -s !0x606a5 -s !0x806f4 -s !0x806f5 -s !0x806f6 -s !0x806f7 -s !0x806f8 -s !0xc06f1 -s !0xc06f2 -s !0xa06d1 -s !0xa06e1 -s !0xa06f3 -s !0x50654 -s !0x50656 -s !0x50657 -s !0x5065b"

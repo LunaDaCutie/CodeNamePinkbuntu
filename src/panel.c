@@ -5,7 +5,9 @@
 #include <linux/netlink.h>
 #include <linux/rtnetlink.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <sys/inotify.h>
 #include <sys/socket.h>
 #include <time.h>
 #include <unistd.h>
@@ -13,6 +15,7 @@
 #include "look.h"
 
 #define NET_W 26
+#define VOL_W 28
 
 static const char *names[MENU_COUNT] = { "Applications", "Places", "System" };
 
@@ -33,8 +36,25 @@ int net_watch(void) {
 
 void net_drain(int fd) {
 	char buf[8192];
-	while (recv(fd, buf, sizeof(buf), 0) > 0) {
+	while (read(fd, buf, sizeof(buf)) > 0) {
 	}
+}
+
+int vol_watch(void) {
+	const char *dir = getenv("XDG_RUNTIME_DIR");
+	int fd = inotify_init1(IN_NONBLOCK | IN_CLOEXEC);
+	char path[512];
+	snprintf(path, sizeof(path), "%s/pinx-volume", dir ? dir : "/tmp");
+	/* It has to be there to be watched; the directory itself is too busy. */
+	FILE *f = fopen(path, "a");
+	if (f) {
+		fclose(f);
+	}
+	if (fd >= 0 && inotify_add_watch(fd, path, IN_CLOSE_WRITE) < 0) {
+		close(fd);
+		return -1;
+	}
+	return fd;
 }
 
 static enum net net_state(void) {
@@ -84,6 +104,23 @@ static void net_icon(struct pen *p, int x, enum net st, bool open) {
 	}
 }
 
+static void vol_icon(struct pen *p, int x, bool open) {
+	bool mute;
+	int v = volume_now(&mute);
+	uint32_t on = open ? 0xFFFFFF : COL_TEXT;
+	bool off = mute || v == VOL_NONE || v == 0;
+	icon(p, &icon_speaker, x + 1, 6, off ? COL_TEXT_DIM : on);
+	if (off) {
+		icon(p, &icon_slash, x + 2, 6, open ? 0xFFFFFF : COL_ACCENT);
+		return;
+	}
+	for (int i = 0; i < 3; i++) { /* not known yet: a middle one */
+		if ((v < 0 ? 50 : v) > i * 34) {
+			icon(p, &icon_waves[i], x + 9 + i * 3, 6, on);
+		}
+	}
+}
+
 /* ---- top panel ---- */
 
 void panel_draw_top(struct pen *p, int w, int menu_open, struct top *t) {
@@ -119,6 +156,11 @@ void panel_draw_top(struct pen *p, int w, int menu_open, struct top *t) {
 		fill(p, t->net_x, 0, NET_W, PANEL_H - 1, COL_ACCENT);
 	}
 	net_icon(p, t->net_x + 4, net_state(), menu_open == MENU_NET);
+	t->vol_x = t->net_x - VOL_W;
+	if (menu_open == MENU_VOL) {
+		fill(p, t->vol_x, 0, VOL_W, PANEL_H - 1, COL_ACCENT);
+	}
+	vol_icon(p, t->vol_x + 4, menu_open == MENU_VOL);
 }
 
 int panel_menu_at(const struct top *t, int x) {
@@ -127,9 +169,13 @@ int panel_menu_at(const struct top *t, int x) {
 			return i;
 		}
 	}
+	if (x >= t->vol_x && x < t->net_x) {
+		return MENU_VOL;
+	}
 	return x >= t->net_x && x < t->net_x + NET_W ? MENU_NET : -1;
 }
 
 int panel_menu_x(const struct top *t, int which) {
-	return which == MENU_NET ? t->net_x : t->x[which];
+	return which == MENU_NET ? t->net_x : which == MENU_VOL ? t->vol_x :
+		t->x[which];
 }

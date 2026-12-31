@@ -6,11 +6,13 @@ R="$1"; S="$R/usr/share"
 mkdir -p "$S/pinx" "$S/xsessions" "$S/icons/Pinx" "$S/themes/Pinx/gtk-3.0" \
 	"$S/glib-2.0/schemas" "$R/usr/local/bin" "$R/etc/xdg" "$R/etc/gtk-3.0" "$R/etc/X11"
 cp -r --no-preserve=mode config/etc/. "$R/etc/"
+chmod 755 "$R/etc/initramfs-tools/hooks/pinkbuntu"
 install -m755 "$HOME/.local/share/customubuntu/build/pinx" \
 	"$HOME/.local/share/customubuntu/build/pinx-wayland" \
 	"$HOME/.local/share/customubuntu/build/pinxterm" \
 	"$HOME/.local/share/customubuntu/build/pinx-wallpaper" \
-	"$HOME/.local/share/customubuntu/build/pinx-setup" config/bin/* "$R/usr/local/bin/"
+	"$HOME/.local/share/customubuntu/build/pinx-setup" \
+	"$HOME/.local/share/customubuntu/build/pinx-install" config/bin/* "$R/usr/local/bin/"
 # What other programs look for when they want a terminal.
 for l in x-terminal-emulator xdg-terminal-exec; do
 	ln -sf pinxterm "$R/usr/local/bin/$l"
@@ -25,6 +27,8 @@ for l in libwlroots-0.19.so libliftoff.so.0 libdisplay-info.so.3 libseat.so.1; d
 	done
 	[ -e "$R/usr/local/lib/pinx/$l" ] || { echo "missing $l"; exit 1; }
 done
+# The old OpenGL 1.4 driver for GMA graphics; image/amber.sh builds it.
+cp -r "$HOME/.local/share/customubuntu/amber" "$R/usr/local/lib/pinx/"
 install -m644 config/cities.txt config/bashrc image/brand.sh image/services.sh wallpapers/CREDITS.md "$S/pinx/"
 install -m644 wallpapers/classic-default.png "$S/pinx/wallpaper.png"
 cp -r --no-preserve=mode config/fastfetch "$R/etc/xdg/"
@@ -44,7 +48,7 @@ for f in netsurf-gtk firefox-esr debian-xterm debian-uxterm; do
 done
 mkdir -p "$S/plymouth/themes/pinkbuntu"
 install -m644 logo/boot/*.png logo/boot/pinkbuntu.* "$S/plymouth/themes/pinkbuntu/"
-install -m644 config/pinkbuntu-3dtest.desktop "$S/applications/"
+install -m644 config/pinkbuntu-3dtest.desktop config/pinkbuntu-install.desktop "$S/applications/"
 install -m644 config/mimeapps.list "$R/etc/xdg/"
 install -m644 logo/pinkbuntu.svg "$S/icons/hicolor/scalable/apps/"
 install -m644 config/gtk-3.0/gtk.css "$S/themes/Pinx/gtk-3.0/"

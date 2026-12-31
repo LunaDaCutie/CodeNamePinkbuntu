@@ -24,8 +24,13 @@ struct menu {
 	struct wlr_scene_buffer *node; /* Wayland picture */
 };
 
-/* MENU_NET hangs from the network icon, apart from the titled ones. */
-enum { MENU_APPS, MENU_PLACES, MENU_SYSTEM, MENU_COUNT, MENU_NET = MENU_COUNT };
+/* MENU_NET and MENU_VOL hang from their icons, apart from the titled ones. */
+enum { MENU_APPS, MENU_PLACES, MENU_SYSTEM, MENU_COUNT, MENU_NET = MENU_COUNT,
+	MENU_VOL, MENU_ALL };
+
+/* The volume in percent as pinx-volume left it, or one of these. */
+enum { VOL_NONE = -2, VOL_UNKNOWN = -1 };
+int volume_now(bool *mute);
 
 struct menu *menu_build(int which, bool nested);
 void menu_free(struct menu *m);

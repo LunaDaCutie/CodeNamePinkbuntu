@@ -12,7 +12,7 @@ SCANNER ?= wayland-scanner
 XDG = $(B)/xdg-shell-protocol.h
 HDR = $(wildcard src/*.h)
 
-all: $(B)/pinx $(B)/pinxterm $(B)/pinx-wallpaper $(B)/pinx-setup
+all: $(B)/pinx $(B)/pinxterm $(B)/pinx-wallpaper $(B)/pinx-setup $(B)/pinx-install
 
 $(B)/pinx: src/pinx.c src/draw-x11.c src/fonts.c src/look.c src/panel.c \
 		src/menu.c $(HDR)
@@ -26,7 +26,7 @@ $(B)/pinxterm: src/pinxterm.c src/fonts.c src/fonts.h
 		$(filter %.c,$^) \
 		$(call PKG,--libs x11 xft fontconfig) -lutil
 
-$(B)/pinx-setup: src/setup.c src/draw-x11.c src/fonts.c src/look.c $(HDR)
+$(B)/pinx-setup $(B)/pinx-install: $(B)/pinx-%: src/%.c src/draw-x11.c src/fonts.c src/look.c $(HDR)
 	@mkdir -p $(B)
 	$(CC) $(CFLAGS) $(WARN) $(call PKG,--cflags $(XPKGS)) $(LDFLAGS) -o $@ \
 		$(filter %.c,$^) $(call PKG,--libs $(XPKGS))
@@ -50,6 +50,6 @@ $(XDG):
 
 clean:
 	rm -f $(B)/pinx $(B)/pinxterm $(B)/pinx-wallpaper \
-		$(B)/pinx-setup $(B)/pinx-wayland $(XDG)
+		$(B)/pinx-setup $(B)/pinx-install $(B)/pinx-wayland $(XDG)
 
 .PHONY: all clean wayland

@@ -43,8 +43,9 @@ work() {
 		"$uuid" >$e/ubuntu/grub.cfg
 	cp $e/ubuntu/grub.cfg $e/BOOT/grub.cfg
 	# A few 64-bit Atoms have a 32-bit UEFI; that one has no signed loader.
+	# It reads the grub.cfg next to it.
 	grub-mkimage -d /run/boot/i386-efi -O i386-efi -p /EFI/BOOT \
-		-c $e/ubuntu/grub.cfg -o $e/BOOT/BOOTIA32.EFI \
+		-o $e/BOOT/BOOTIA32.EFI \
 		part_msdos part_gpt fat ext2 search search_fs_uuid search_label \
 		configfile normal linux all_video efi_gop gfxterm font gzio echo test \
 		true loadenv sleep reboot halt boot regexp gettext png minicmd ls cat probe

@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Install to Disk
+Comment=Put Pinkbuntu on a disk inside this PC
+Exec=pinx-install
+Icon=pinkbuntu
+Categories=System;

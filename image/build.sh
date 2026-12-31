@@ -17,6 +17,8 @@ PKGS="$PKGS xserver-xorg-video-ati xserver-xorg-video-amdgpu
  xserver-xorg-video-nouveau xserver-xorg-video-fbdev
  xserver-xorg-video-r128 xserver-xorg-video-mga xserver-xorg-video-openchrome
  xserver-xorg-video-vesa xserver-xorg-legacy"
+# What the classic Intel 3D driver (image/amber.sh) needs.
+PKGS="$PKGS libdrm-intel1 libexpat1 libxcb-dri2-0 libxcb-glx0 libxcb-shm0 libxxf86vm1"
 # Wayland mode, network, and what release upgrades need.
 PKGS="$PKGS libwlroots-0.19 xwayland systemd-resolved ca-certificates sudo
  ubuntu-release-upgrader-core software-properties-common network-manager wpasupplicant wireless-regdb
@@ -48,7 +50,7 @@ PKGS="$PKGS alsa-utils alsa-ucm-conf alsa-topology-conf firmware-sof-signed
  rtkit libmtp-runtime"
 # Starting from a stick or card, and growing to fill it.
 PKGS="$PKGS initramfs-tools zstd grub-pc-bin grub2-common fdisk
- plymouth plymouth-label"
+ plymouth plymouth-label efibootmgr"
 # Your own additions, if there is an extras folder: *.deb to install, files/ to
 # copy over the system, setup.sh to run in it. Git leaves the folder alone.
 for d in extras/*.deb; do
@@ -78,6 +80,8 @@ unpack() {
 	sed "s|/etc/apt/keyrings|$PWD/config&|" config/etc/apt/sources.list.d/mozilla.sources \
 		>"$V/apt/sources/mozilla.sources"
 	apt_ update -qq
+	# The classic Intel driver, built once.
+	[ -e "$D/amber/dri/i915_dri.so" ] || VMDIR="$V" bash image/amber.sh
 	( # everything the desktop needs, resolved as if nothing were installed
 		cd "$V/debs"
 		apt_ -s install \

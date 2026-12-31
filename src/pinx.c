@@ -13,6 +13,7 @@
 #include <X11/cursorfont.h>
 #include <X11/extensions/Xrandr.h>
 #include <X11/keysym.h>
+#include <X11/XF86keysym.h>
 #include <errno.h>
 #include <poll.h>
 #include <signal.h>
@@ -1105,14 +1106,14 @@ static void menu_key(KeySym sym) {
 		if (!level && S.menus[1]) {
 			menu_hover(1, 0);
 		} else {
-			open_menu((S.menu_open + 1) % (MENU_NET + 1));
+			open_menu((S.menu_open + 1) % MENU_ALL);
 		}
 		break;
 	case XK_Left:
 		if (level) {
 			menu_hover(1, -1);
 		} else {
-			open_menu((S.menu_open + MENU_NET) % (MENU_NET + 1));
+			open_menu((S.menu_open + MENU_ALL - 1) % MENU_ALL);
 		}
 		break;
 	case XK_Return:
@@ -1135,7 +1136,8 @@ static const struct { unsigned mod; KeySym sym; } keys[] = {
 	{ ControlMask | ALT, XK_Right }, { ControlMask | ALT | ShiftMask, XK_Left },
 	{ ControlMask | ALT | ShiftMask, XK_Right }, { SUPER, XK_d },
 	{ ALT, XK_Tab }, { ALT | ShiftMask, XK_Tab }, { ALT, XK_F1 },
-	{ ALT, XK_F4 }, { ALT, XK_F10 },
+	{ ALT, XK_F4 }, { ALT, XK_F10 }, { 0, XF86XK_AudioRaiseVolume },
+	{ 0, XF86XK_AudioLowerVolume }, { 0, XF86XK_AudioMute },
 };
 
 static void grab_keys(void) {
@@ -1204,6 +1206,13 @@ static void on_key(XKeyEvent *e) {
 	KeySym sym = XkbKeycodeToKeysym(S.dpy, e->keycode, 0, 0);
 	unsigned mod = e->state & MODS;
 	S.now = e->time;
+	if (sym == XF86XK_AudioRaiseVolume || sym == XF86XK_AudioLowerVolume ||
+			sym == XF86XK_AudioMute) {
+		spawn(sym == XF86XK_AudioMute ? "pinx-volume mute" :
+			sym == XF86XK_AudioRaiseVolume ? "pinx-volume up" :
+			"pinx-volume down", false);
+		return;
+	}
 	if (S.menu_open >= 0) {
 		menu_key(sym);
 		return;
@@ -1295,6 +1304,10 @@ static void on_button(XButtonEvent *e) {
 			/* the button press holds the mouse; let go so the menu can */
 			XUngrabPointer(S.dpy, CurrentTime);
 			open_menu(t);
+		} else if (t == MENU_VOL &&
+				(e->button == Button4 || e->button == Button5)) {
+			spawn(e->button == Button4 ? "pinx-volume up" :
+				"pinx-volume down", false);
 		}
 		return;
 	}
@@ -1652,7 +1665,7 @@ int main(void) {
 	setenv("PINX_SESSION", "X11", 1);
 	init();
 
-	int net = net_watch();
+	int net = net_watch(), vol = vol_watch();
 	while (!stop && !S.quit) {
 		while (!S.quit && XPending(S.dpy)) {
 			XEvent e;
@@ -1670,12 +1683,15 @@ int main(void) {
 		}
 		/* Sleep until something happens, the network or the clock changes. */
 		struct pollfd p[] = { { ConnectionNumber(S.dpy), POLLIN, 0 },
-			{ net, POLLIN, 0 } }; /* poll skips net if it is -1 */
-		int got = poll(p, 2, (int)(60 - time(NULL) % 60) * 1000 + 50);
+			{ net, POLLIN, 0 }, { vol, POLLIN, 0 } }; /* poll skips -1 */
+		int got = poll(p, 3, (int)(60 - time(NULL) % 60) * 1000 + 50);
 		if (got > 0 && p[1].revents) {
 			net_drain(net);
 		}
-		if (got == 0 || (got > 0 && p[1].revents)) {
+		if (got > 0 && p[2].revents) {
+			net_drain(vol);
+		}
+		if (got == 0 || (got > 0 && (p[1].revents || p[2].revents))) {
 			redraw_panels();
 		}
 	}

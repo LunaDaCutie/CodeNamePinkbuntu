@@ -1302,14 +1302,14 @@ static void menu_key(xkb_keysym_t sym) {
 		if (!level && S.menus[1]) {
 			menu_hover(1, 0);
 		} else {
-			open_menu((S.menu_open + 1) % (MENU_NET + 1));
+			open_menu((S.menu_open + 1) % MENU_ALL);
 		}
 		break;
 	case XKB_KEY_Left:
 		if (level) {
 			menu_hover(1, -1);
 		} else {
-			open_menu((S.menu_open + MENU_NET) % (MENU_NET + 1));
+			open_menu((S.menu_open + MENU_ALL - 1) % MENU_ALL);
 		}
 		break;
 	case XKB_KEY_Return:
@@ -1552,6 +1552,10 @@ static void on_axis(struct wl_listener *l, void *data) {
 		}
 		return;
 	}
+	if (e->delta != 0 && top_menu_at() == MENU_VOL) {
+		spawn(e->delta < 0 ? "pinx-volume up" : "pinx-volume down", false);
+		return;
+	}
 	wlr_seat_pointer_notify_axis(S.seat, e->time_msec, e->orientation,
 		e->delta, e->delta_discrete, e->source, e->relative_direction);
 }
@@ -1590,6 +1594,13 @@ static bool binding(uint32_t mods, xkb_keysym_t sym) {
 			wlr_session_change_vt(S.session,
 				sym - XKB_KEY_XF86Switch_VT_1 + 1);
 		}
+		return true;
+	}
+	if (sym == XKB_KEY_XF86AudioRaiseVolume ||
+			sym == XKB_KEY_XF86AudioLowerVolume || sym == XKB_KEY_XF86AudioMute) {
+		spawn(sym == XKB_KEY_XF86AudioMute ? "pinx-volume mute" :
+			sym == XKB_KEY_XF86AudioRaiseVolume ? "pinx-volume up" :
+			"pinx-volume down", false);
 		return true;
 	}
 	if (ctrl && alt) {
@@ -2067,6 +2078,10 @@ int main(int argc, char **argv) {
 	int net = net_watch();
 	if (net >= 0) {
 		wl_event_loop_add_fd(S.loop, net, WL_EVENT_READABLE, on_net, NULL);
+	}
+	int vol = vol_watch();
+	if (vol >= 0) {
+		wl_event_loop_add_fd(S.loop, vol, WL_EVENT_READABLE, on_net, NULL);
 	}
 
 	const char *socket = wl_display_add_socket_auto(S.dpy);

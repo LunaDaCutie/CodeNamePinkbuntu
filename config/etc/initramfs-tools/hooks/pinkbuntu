@@ -1,0 +1,43 @@
+#!/bin/sh
+# Leaves out of the start files what is not needed to reach the disk. Nothing is
+# lost: all of it stays on the disk and loads from there a moment later.
+[ "$1" != prereqs ] || { echo; exit 0; }
+. /usr/share/initramfs-tools/hook-functions
+[ -n "$DESTDIR" ] && [ -n "$version" ] || exit 1
+m="$DESTDIR/usr/lib/modules/$version/kernel"
+[ -d "$m" ] || m="$DESTDIR/lib/modules/$version/kernel"
+[ -d "$m" ] || exit 0
+
+# Network cards and disks reached over a network.
+rm -rf "$m/drivers/net" "$m/drivers/infiniband" "$m/drivers/target" \
+	"$m/drivers/nvme/target" "$m/drivers/media" "$m/net"
+for d in lpfc qla2xxx qla4xxx bfa fnic snic elx csiostor cxgbi bnx2fc bnx2i \
+	qedf qedi be2iscsi fcoe libfc ibmvscsi; do
+	rm -rf "$m/drivers/scsi/$d"
+done
+rm -f "$m"/drivers/block/rbd.ko* "$m"/drivers/scsi/*iscsi*.ko*
+# File systems the system is never on, and motion sensors.
+for d in xfs btrfs f2fs jfs reiserfs nfs nfs_common lockd udf isofs; do
+	rm -rf "$m/fs/$d"
+done
+rm -rf "$m/drivers/hid/intel-ish-hid" "$m/drivers/hid/amd-sfh-hid"
+rm -f "$DESTDIR/usr/sbin/dhcpcd"
+# Extra keyboard and mouse settings: read again once the disk is there.
+rm -f "$DESTDIR/usr/lib/udev/hwdb.bin" "$DESTDIR/lib/udev/hwdb.bin"
+
+# Firmware only for the drivers that are left.
+f="$DESTDIR/usr/lib/firmware"
+[ -d "$f" ] || exit 0
+want="$(mktemp)"
+find "$m" -name '*.ko*' -exec modinfo -F firmware {} + | sort -u >"$want"
+if [ -s "$want" ]; then
+	(cd "$f" && find . \( -type f -o -type l \)) | while read -r i; do
+		n="${i#./}"
+		n="${n#"$version"/}"
+		n="${n%.zst}"
+		grep -qxF -- "${n%.xz}" "$want" || rm -f "$f/$i"
+	done
+fi
+rm -f "$want"
+find "$f" -type d -empty -delete
+exit 0

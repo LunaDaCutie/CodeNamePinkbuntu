@@ -1,0 +1,24 @@
+#!/bin/sh
+# pinx-volume up|down|mute|<percent>|show    the volume of the sound in use
+# Writes "45" or "45 mute" to a file that Pinx watches for its panel icon.
+# Sound starts with the first call, so a quiet PC spends no RAM on it.
+sink=@DEFAULT_AUDIO_SINK@
+dir="${XDG_RUNTIME_DIR:-/tmp}"
+exec 9>"$dir/pinx-volume.lock"
+flock -n 9 || exit 0 # a held key repeats faster than old PCs can follow
+now() { wpctl get-volume $sink 2>/dev/null | grep '^Volume'; }
+try=0
+until [ -n "$(now)" ]; do # sound may still be starting
+	try=$((try + 1))
+	[ $try -le 15 ] || { echo none >"$dir/pinx-volume"; exit 1; }
+	sleep .3
+done
+case "$1" in
+up) wpctl set-mute $sink 0; wpctl set-volume -l 1.0 $sink 5%+ ;;
+down) wpctl set-volume $sink 5%- ;;
+mute) wpctl set-mute $sink toggle ;;
+show) ;;
+[0-9] | [0-9][0-9] | 100) wpctl set-mute $sink 0; wpctl set-volume $sink "$1%" ;;
+*) echo "usage: pinx-volume up|down|mute|show|0-100"; exit 1 ;;
+esac
+now | awk '{ printf "%d%s\n", $2 * 100 + .5, /MUTED/ ? " mute" : "" }' >"$dir/pinx-volume"

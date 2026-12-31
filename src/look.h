@@ -36,7 +36,7 @@ struct icon {
 	uint32_t row[16];
 };
 extern const struct icon icon_ring, icon_heart, icon_wired, icon_wifi,
-	icon_slash;
+	icon_slash, icon_speaker, icon_waves[3];
 void icon(struct pen *p, const struct icon *i, int x, int y, uint32_t rgb);
 
 #endif
