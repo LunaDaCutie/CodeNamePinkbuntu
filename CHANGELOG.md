@@ -2,7 +2,7 @@
 
 Newest first. Everything so far is a test version.
 
-## Not released yet
+## 0.6: TuxKart and archives (2 January 2027)
 
 **New**
 
