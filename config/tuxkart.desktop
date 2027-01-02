@@ -1,0 +1,6 @@
+[Desktop Entry]
+Type=Application
+Name=TuxKart
+Comment=Race karts with Tux; the 2004 original
+Exec=/usr/local/games/tuxkart
+Categories=Game;

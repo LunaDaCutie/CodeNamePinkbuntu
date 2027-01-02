@@ -102,6 +102,10 @@ ready-made image has NoirGuard added this way.
   no lists; click "Update list" in it to download them. It is a build of a
   separate project whose code is not in this repo.
 - Office: AbiWord and Gnumeric, which open and save Word and Excel files.
+- Archives: Xarchiver (zip, 7z, tar, RAR), also in the folders' right-click menu.
+- Game: TuxKart 0.4.0, Steve Baker's original from 2004, for graphics chips with
+  OpenGL 1. Arrow keys drive, `F` fires, `P` pauses, Escape quits.
+  `image/tuxkart.sh` builds it from the original source, GPL 2.
 - Files: Thunar. Terminal: PinxTerm, our own (`src/pinxterm.c`).
 
 Alt+F1 opens the menus; the arrow keys reach all of them, network included.

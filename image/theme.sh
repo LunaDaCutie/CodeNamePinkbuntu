@@ -31,6 +31,11 @@ for l in libwlroots-0.19.so libliftoff.so.0 libdisplay-info.so.3 libseat.so.1; d
 done
 # The old OpenGL 1.4 driver for GMA graphics; image/amber.sh builds it.
 cp -r "$HOME/.local/share/customubuntu/amber" "$R/usr/local/lib/pinx/"
+# TuxKart; image/tuxkart.sh builds it.
+mkdir -p "$R/usr/local/games" "$R/usr/local/share/games/tuxkart"
+install -m755 "$HOME/.local/share/customubuntu/tuxkart/tuxkart" "$R/usr/local/games/"
+cp -r --no-preserve=mode "$HOME/.local/share/customubuntu/tuxkart/data/." \
+	"$R/usr/local/share/games/tuxkart/"
 install -m644 config/cities.txt config/bashrc image/brand.sh image/services.sh wallpapers/CREDITS.md "$S/pinx/"
 install -m644 wallpapers/classic-default.png "$S/pinx/wallpaper.png"
 cp -r --no-preserve=mode config/fastfetch "$R/etc/xdg/"
@@ -50,7 +55,8 @@ for f in netsurf-gtk firefox-esr debian-xterm debian-uxterm; do
 done
 mkdir -p "$S/plymouth/themes/pinkbuntu"
 install -m644 logo/boot/*.png logo/boot/pinkbuntu.* "$S/plymouth/themes/pinkbuntu/"
-install -m644 config/pinkbuntu-3dtest.desktop config/pinkbuntu-install.desktop "$S/applications/"
+install -m644 config/pinkbuntu-3dtest.desktop config/pinkbuntu-install.desktop \
+	config/tuxkart.desktop "$S/applications/"
 install -m644 config/mimeapps.list "$R/etc/xdg/"
 install -m644 logo/pinkbuntu.svg "$S/icons/hicolor/scalable/apps/"
 install -m644 config/gtk-3.0/gtk.css "$S/themes/Pinx/gtk-3.0/"

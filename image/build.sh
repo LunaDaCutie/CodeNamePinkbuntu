@@ -33,6 +33,9 @@ PKGS="$PKGS firmware-carl9170 usb-modeswitch"
 PKGS="$PKGS keyd"
 # Documents and spreadsheets; opens and saves Word and Excel files.
 PKGS="$PKGS abiword gnumeric"
+# Archives: a small window for them, and Extract and Compress in the folders'
+# right-click menu. 7zip-rar opens RAR files.
+PKGS="$PKGS xarchiver thunar-archive-plugin 7zip 7zip-rar unzip zip bzip2"
 # Graphics benchmark: glmark2 needs OpenGL 2.0, which even GMA 900-3150 get;
 # glxgears and glxinfo work with anything.
 PKGS="$PKGS glmark2-x11 mesa-utils"
@@ -84,6 +87,8 @@ unpack() {
 	apt_ update -qq
 	# The classic Intel driver, built once.
 	[ -e "$D/amber/dri/i915_dri.so" ] || VMDIR="$V" bash image/amber.sh
+	# TuxKart, built once.
+	[ -e "$D/tuxkart/tuxkart" ] || VMDIR="$V" bash image/tuxkart.sh
 	( # everything the desktop needs, resolved as if nothing were installed
 		cd "$V/debs"
 		apt_ -s install \

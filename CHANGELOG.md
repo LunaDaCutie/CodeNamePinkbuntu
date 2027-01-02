@@ -2,6 +2,18 @@
 
 Newest first. Everything so far is a test version.
 
+## Not released yet
+
+**New**
+
+- Archives: Xarchiver opens and makes zip, 7z and tar files and opens RAR
+  files. In the folders, the right-click menu has Extract Here and Create
+  Archive.
+- TuxKart, the 2004 original: Applications > Games. It needs nothing newer than
+  OpenGL 1.1, so old Intel graphics can run it. It is built from the original
+  source with small changes: sound through ALSA, a window that fits a netbook
+  screen, a correct picture in wide windows, and at most 60 frames a second.
+
 ## 0.5: install to disk, sound, old Intel 3D (31 December 2026)
 
 **New**

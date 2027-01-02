@@ -1,0 +1,256 @@
+diff -ru a/src/gfx.cxx b/src/gfx.cxx
+--- a/src/gfx.cxx	2004-03-18 11:21:44.000000000 -0500
++++ b/src/gfx.cxx	2027-01-02 00:59:28.431808937 -0500
+@@ -4,8 +4,7 @@
+ #ifndef WIN32
+ #include <unistd.h>
+ #include <string.h>
+-#include <sys/io.h>
+-#include <sys/perm.h>                                                           
++#include <time.h>
+ #endif
+ 
+ static unsigned int lastKeystroke = 0 ;
+@@ -14,6 +13,11 @@
+ 
+ void keystroke ( int key, int updown, int, int )
+ {
++  /* At once: on a slow PC the next key could take its place. */
++
++  if ( updown == PW_DOWN && key == 0x1B )
++    exit ( 0 ) ;
++
+   if ( updown == PW_DOWN )
+     lastKeystroke = key ;
+ 
+@@ -36,6 +40,38 @@
+ void reshape ( int w, int h )
+ {
+   glViewport ( 0, 0, w, h ) ;
++
++  /* Same height of view in every window, more to the sides in a wide one. */
++
++  float side = tan ( 37.5f * SG_DEGREES_TO_RADIANS ) *
++               ( (float) w / (float) h ) / ( 4.0f / 3.0f ) ;
++
++  ssgSetFOV ( 2.0f * atan ( side ) * SG_RADIANS_TO_DEGREES, 56.25f ) ;
++}
++
++
++/* The camera moves a step per frame, so do not run faster than 60 a second. */
++
++void limitFrames ()
++{
++  static struct timespec next ;
++  struct timespec now ;
++
++  clock_gettime ( CLOCK_MONOTONIC, & now ) ;
++
++  next.tv_nsec += 1000000000 / 60 ;
++
++  if ( next.tv_nsec >= 1000000000 )
++  {
++    next.tv_nsec -= 1000000000 ;
++    next.tv_sec++ ;
++  }
++
++  if ( now.tv_sec > next.tv_sec ||
++       ( now.tv_sec == next.tv_sec && now.tv_nsec > next.tv_nsec ) )
++    next = now ;
++  else
++    clock_nanosleep ( CLOCK_MONOTONIC, TIMER_ABSTIME, & next, NULL ) ;
+ }
+ 
+ 
+@@ -58,7 +94,9 @@
+     initMaterials () ;
+   }
+ 
+-  ssgSetFOV ( 75.0f, 0.0f ) ;
++  int w, h ;
++  pwGetSize ( & w, & h ) ;
++  reshape ( w, h ) ;
+   ssgSetNearFar ( 0.05f, 1000.0f ) ;
+ 
+   sgCoord cam ;
+@@ -114,12 +152,6 @@
+ 
+ 
+ 
+-/* Address of the parallel port. */
+-
+-#define LPBASE 0x378L
+-
+-/* -1 left-eye, +1 right-eye, 0 center (ie No Stereo) */
+-
+ static int stereo = 0 ;
+ 
+ 
+@@ -137,40 +169,5 @@
+   glEnd () ;
+   glFlush () ;
+ 
+-  static int firsttime = TRUE ;
+-
+-  if ( firsttime )
+-  {
+-    firsttime = FALSE ;
+-
+-    if ( getenv ( "TUXKART_STEREO" ) == NULL )
+-    {
+-      stereo = 0 ;
+-      return ;
+-    }
+-
+-    fprintf ( stderr, "Requesting control of parallel printer port...\n" ) ;
+- 
+-    int res = ioperm ( LPBASE, 8, 1 ) ;
+- 
+-    if ( res != 0 )
+-    {
+-      perror ( "parport" ) ;
+-      fprintf ( stderr, "Need to run as 'root' to get stereo.\n" ) ;
+-      stereo = 0 ;
+-    }
+-    else
+-    {
+-      fprintf ( stderr, "Stereo Enabled!\n" ) ;
+-      stereo = -1 ;
+-    }
+-  }
+-
+-  if ( stereo != 0 )
+-  {
+-    outb ( (stereo==-1) ? ~3 : ~2, LPBASE+2 ) ;
+-    stereo = -stereo ;
+-  }
++  limitFrames () ;
+ }
+-
+-
+diff -ru a/src/sound.cxx b/src/sound.cxx
+--- a/src/sound.cxx	2000-08-20 01:41:51.000000000 -0400
++++ b/src/sound.cxx	2027-01-02 00:59:28.432804737 -0500
+@@ -29,6 +29,8 @@
+ 
+ void SoundSystem::disable_music ()
+ {
++  if ( sched -> notWorking () ) return ;
++
+   sched -> stopMusic () ;
+   sched -> update    () ;  /* Ugh! Nasty Kludge! */
+   sched -> update    () ;  /* Ugh! Nasty Kludge! */
+@@ -53,6 +55,8 @@
+ 
+ void SoundSystem::enable_music ()
+ {
++  if ( sched -> notWorking () ) return ;
++
+   sched -> stopMusic () ;
+ 
+   if ( current_track [ 0 ] != '\0' )
+@@ -69,14 +73,18 @@
+ 
+ void SoundSystem::playSfx ( int sfx_num )
+ {
+-  if ( ! sfx_off )
++  if ( ! sfx_off && ! sched -> notWorking () )
+     sched -> playSample ( sfx[sfx_num].s, 1, SL_SAMPLE_MUTE, 2, NULL ) ;
+ }
+ 
+ 
+ SoundSystem::SoundSystem ()
+ {
+-  sched = new slScheduler ;
++  current_track [ 0 ] = '\0' ;
++  sched = new slScheduler ( 22050 ) ;
++
++  if ( sched -> notWorking () )
++    return ;
+ 
+   setSafetyMargin () ;
+ 
+@@ -97,7 +105,8 @@
+     IRIX machine!
+   */
+ 
+-  sched -> update () ;
++  if ( ! sched -> notWorking () )
++    sched -> update () ;
+ }
+ 
+ 
+diff -ru a/src/start_tuxkart.cxx b/src/start_tuxkart.cxx
+--- a/src/start_tuxkart.cxx	2004-03-18 11:21:44.000000000 -0500
++++ b/src/start_tuxkart.cxx	2027-01-02 00:59:28.432652437 -0500
+@@ -1,5 +1,6 @@
+ 
+ #include "start_tuxkart.h"
++#include <X11/Xlib.h>
+ 
+ int width=800,height=600,fullscreen=0;
+ extern int player;
+@@ -33,6 +34,7 @@
+ static char *track_names  [ MAX_TRACKS ] ;
+ static char *track_idents [ MAX_TRACKS ] ;
+ 
++extern void limitFrames () ;
+ extern int tuxkart_main ( int nl, char *track ) ;
+ 
+ static void switch_to_game ()
+@@ -74,6 +76,11 @@
+   puMouse ( x, y ) ;
+ }
+ 
++static void resizefn ( int w, int h )
++{
++  glViewport ( 0, 0, w, h ) ;
++}
++
+ static void mousefn ( int button, int updown, int x, int y )
+ {
+   puMouse ( button, updown, x, y ) ;
+@@ -117,6 +124,7 @@
+   /* Off we go again... */
+ 
+   pwSwapBuffers   () ;
++  limitFrames     () ;
+ 
+   if ( startup_counter > 0 )
+   {
+@@ -137,7 +145,7 @@
+ {
+   puSetDefaultColourScheme ( 123.0f/255.0f, 0.0f/255.0f, 34.0f/255.0f, 1.0) ;
+   pleaseWaitButton = new puButton ( 100, 240,
+-                               "LOADING: PLEASE WAIT FOR A MINUTE OR TWO"  ) ;
++                               "LOADING: PLEASE WAIT"  ) ;
+ 
+   startup_counter = 3 ;
+ }
+@@ -290,9 +298,24 @@
+ 
+   loadTrackList () ;
+ 
+-  pwInit ( 0, 0, width, height, FALSE, "Tux Kart by Steve Baker", TRUE, 0 ) ;
++  /* Small screens get a window that fits between the panels. */
++
++  Display *dpy = XOpenDisplay ( NULL ) ;
++
++  if ( dpy != NULL )
++  {
++    if ( DisplayHeight ( dpy, DefaultScreen ( dpy ) ) < 700 )
++    {
++      width = 640 ;
++      height = 480 ;
++    }
++
++    XCloseDisplay ( dpy ) ;
++  }
++
++  pwInit ( -1, -1, width, height, FALSE, "Tux Kart by Steve Baker", TRUE, 0 ) ;
+ 
+-  pwSetCallbacks ( keyfn, mousefn, motionfn, NULL, NULL ) ;
++  pwSetCallbacks ( keyfn, mousefn, motionfn, resizefn, NULL ) ;
+ 
+   puInit () ;
+   ssgInit () ;
