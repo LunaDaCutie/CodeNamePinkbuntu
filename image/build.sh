@@ -36,6 +36,16 @@ PKGS="$PKGS abiword gnumeric"
 # Archives: a small window for them, and Extract and Compress in the folders'
 # right-click menu. 7zip-rar opens RAR files.
 PKGS="$PKGS xarchiver thunar-archive-plugin 7zip 7zip-rar unzip zip bzip2"
+# Small games that need only OpenGL 1.1; TuxKart is built by image/tuxkart.sh.
+# config/bin/pinx-game starts them.
+PKGS="$PKGS gltron chromium-bsu"
+# Armagetron crashes at the start in Ubuntu 26.04, so this is the one from Ubuntu
+# 26.10 and the libraries it needs. first-boot.sh installs it with the extras.
+NEWER="armagetronad-common_0.2.9.3.0-1_all.deb armagetronad_0.2.9.3.0-1_amd64.deb"
+NEWER_SHA="f37525894488725ebca4f155aa3886a98bca917f3256154da939f0bf87b02ba2
+30160386126987f928108b739b547a516d2799b2072f95dd30e367607f54c7ac"
+PKGS="$PKGS libcurl4t64 libglu1-mesa libpng16-16t64 libsdl-image1.2
+ libsdl-mixer1.2 libsdl1.2debian libxml2-16"
 # Graphics benchmark: glmark2 needs OpenGL 2.0, which even GMA 900-3150 get;
 # glxgears and glxinfo work with anything.
 PKGS="$PKGS glmark2-x11 mesa-utils"
@@ -112,6 +122,13 @@ unpack() {
 	sed "s|@PKGS@|$(echo $PKGS)|; s|@TZ@|$(readlink /etc/localtime)|" image/first-boot.sh >"$ROOT/first-boot.sh"
 	chmod 755 "$ROOT/first-boot.sh"
 	[ ! -d extras ] || cp -r extras "$ROOT/extras"
+	mkdir -p "$ROOT/extras" "$V/newer"
+	for f in $NEWER; do
+		curl -sfL -o "$V/newer/$f" "https://launchpad.net/ubuntu/+archive/primary/+files/$f"
+	done
+	paste -d' ' <(echo "$NEWER_SHA") <(printf ' %s\n' $NEWER) |
+		(cd "$V/newer" && sha256sum -c --quiet)
+	cp "$V/newer"/*.deb "$ROOT/extras/"
 	rm -f "$V/disk.img"
 	/usr/sbin/mke2fs -q -t ext4 -L pinx -d "$ROOT" "$V/disk.img" 6G
 	dpkg-deb --fsys-tarfile "$(ls "$V"/debs/linux-image-[0-9]*.deb | head -1)" \

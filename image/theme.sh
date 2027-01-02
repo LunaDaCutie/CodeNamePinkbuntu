@@ -31,6 +31,10 @@ for l in libwlroots-0.19.so libliftoff.so.0 libdisplay-info.so.3 libseat.so.1; d
 done
 # The old OpenGL 1.4 driver for GMA graphics; image/amber.sh builds it.
 cp -r "$HOME/.local/share/customubuntu/amber" "$R/usr/local/lib/pinx/"
+# Games that start through pinx-game.
+for l in armagetronad chromium-bsu gltron; do
+	ln -sf pinx-game "$R/usr/local/bin/$l"
+done
 # TuxKart; image/tuxkart.sh builds it.
 mkdir -p "$R/usr/local/games" "$R/usr/local/share/games/tuxkart"
 install -m755 "$HOME/.local/share/customubuntu/tuxkart/tuxkart" "$R/usr/local/games/"

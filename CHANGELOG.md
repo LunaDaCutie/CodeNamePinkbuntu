@@ -2,6 +2,15 @@
 
 Newest first. Everything so far is a test version.
 
+## 0.7: more OpenGL 1 games (2 January 2027)
+
+**New**
+
+- Three more games that need only OpenGL 1.1: Armagetron Advanced and GLtron
+  (light cycles) and Chromium B.S.U. (a space shooter). They start in a
+  640x480 window; their own menus change that. Armagetron is the version from
+  Ubuntu 26.10, because the one in 26.04 crashes at the start.
+
 ## 0.6: TuxKart and archives (2 January 2027)
 
 **New**

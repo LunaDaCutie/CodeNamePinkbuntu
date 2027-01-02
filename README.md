@@ -106,6 +106,7 @@ ready-made image has NoirGuard added this way.
 - Game: TuxKart 0.4.0, Steve Baker's original from 2004, for graphics chips with
   OpenGL 1. Arrow keys drive, `F` fires, `P` pauses, Escape quits.
   `image/tuxkart.sh` builds it from the original source, GPL 2.
+- More OpenGL 1 games: Armagetron Advanced, GLtron and Chromium B.S.U.
 - Files: Thunar. Terminal: PinxTerm, our own (`src/pinxterm.c`).
 
 Alt+F1 opens the menus; the arrow keys reach all of them, network included.

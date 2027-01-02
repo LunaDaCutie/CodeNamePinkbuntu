@@ -1,0 +1,24 @@
+#!/bin/sh
+# Starts a game in a window that fits a netbook screen (640x480) until the game
+# has settings of its own; its menu changes the size. The game's name is a link
+# to this in /usr/local/bin, which comes before /usr/games.
+name="${0##*/}"
+case "$name" in
+armagetronad) own=.armagetronad/var/user.cfg; first=-w ;;
+chromium-bsu) own=.chromium-bsu; first="--window --vidmode 1" ;;
+gltron) own=.gltronrc; first="-3 -i" ;;
+*) echo "start armagetronad, chromium-bsu or gltron instead"; exit 1 ;;
+esac
+# shellcheck disable=SC2086 # several options
+[ $# -gt 0 ] || [ -e "$HOME/$own" ] || set -- $first
+[ "$name" = gltron ] || exec "/usr/games/$name" "$@"
+# GLtron hangs after its last message instead of ending, so end it then.
+sh -c 'echo $$; exec /usr/games/gltron "$@" 2>&1' sh "$@" | {
+	read -r pid
+	while read -r line; do
+		echo "$line"
+		case "$line" in
+		*"exiting application"*) sleep 1; kill -9 "$pid" 2>/dev/null ;;
+		esac
+	done
+}
